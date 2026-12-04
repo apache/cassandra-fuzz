@@ -26,6 +26,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.function.Consumer;
 import java.util.stream.Collectors;
 
 public class Property {
@@ -83,15 +84,58 @@ public class Property {
             try {
                 runBlocking(timeout, "property with timeout", fn::run);
             } catch (ExecutionException e) {
+                if (e.getCause() instanceof PropertyError pe) throw pe;
                 throw new PropertyError(propertyError(this, e.getCause()), e.getCause());
             } catch (InterruptedException e) {
-                throw new PropertyError(propertyError(this, e));
+                Thread.currentThread().interrupt();
+                throw new PropertyError(propertyError(this, e), e);
             } catch (TimeoutException e) {
                 TimeoutException override =
                         new TimeoutException("property test did not complete within " + this.timeout);
                 override.setStackTrace(STACK_TRACE);
-                throw new PropertyError(propertyError(this, override));
+                throw new PropertyError(propertyError(this, override), override);
             }
+        }
+
+        @FunctionalInterface
+        interface Example {
+            void run(RandomSource random) throws Throwable;
+        }
+
+        final void runExamples(Example example) {
+            if (timeout != null) {
+                checkWithTimeout(() -> runExamplesLoop(example));
+                return;
+            }
+            runExamplesLoop(example);
+        }
+
+        private void runExamplesLoop(Example example) {
+            RandomSource random = RandomSource.create(seed);
+            for (int i = 0; i < examples; i++) {
+                try {
+                    checkInterrupted();
+                    example.run(random);
+                } catch (PropertyError e) {
+                    throw e;
+                } catch (Throwable t) {
+                    throw new PropertyError(propertyError(this, t), t);
+                }
+                if (pure) {
+                    seed = random.nextLong();
+                    random = RandomSource.create(seed);
+                }
+            }
+        }
+
+        final PropertyError fail(Throwable cause, Object... values) {
+            return new PropertyError(propertyError(this, cause, values), cause);
+        }
+
+        final PropertyError failWithDetails(Throwable cause, Consumer<StringBuilder> appendDetails) {
+            StringBuilder sb = propertyErrorCommon(this, cause);
+            appendDetails.accept(sb);
+            return new PropertyError(sb.toString(), cause);
         }
     }
 
@@ -197,7 +241,7 @@ public class Property {
 
     private static String propertyError(Common<?> input, Throwable cause, Object... values) {
         StringBuilder sb = propertyErrorCommon(input, cause);
-        if (values != null) {
+        if (values != null && values.length > 0) {
             sb.append("Values:\n");
             for (int i = 0; i < values.length; i++)
                 sb.append('\t')
@@ -227,28 +271,14 @@ public class Property {
         }
 
         public void check(FailingConsumer<T> fn) {
-            if (timeout != null) {
-                checkWithTimeout(() -> checkInternal(fn));
-                return;
-            }
-            checkInternal(fn);
-        }
-
-        private void checkInternal(FailingConsumer<T> fn) {
-            RandomSource random = RandomSource.create(seed);
-            for (int i = 0; i < examples; i++) {
+            runExamples(random -> {
                 T value = null;
                 try {
-                    checkInterrupted();
                     fn.accept(value = gen.next(random));
                 } catch (Throwable t) {
-                    throw new PropertyError(propertyError(this, t, value), t);
+                    throw fail(t, value);
                 }
-                if (pure) {
-                    seed = random.nextLong();
-                    random = RandomSource.create(seed);
-                }
-            }
+            });
         }
     }
 
@@ -267,29 +297,15 @@ public class Property {
         }
 
         public void check(FailingBiConsumer<A, B> fn) {
-            if (timeout != null) {
-                checkWithTimeout(() -> checkInternal(fn));
-                return;
-            }
-            checkInternal(fn);
-        }
-
-        private void checkInternal(FailingBiConsumer<A, B> fn) {
-            RandomSource random = RandomSource.create(seed);
-            for (int i = 0; i < examples; i++) {
+            runExamples(random -> {
                 A a = null;
                 B b = null;
                 try {
-                    checkInterrupted();
                     fn.accept(a = aGen.next(random), b = bGen.next(random));
                 } catch (Throwable t) {
-                    throw new PropertyError(propertyError(this, t, a, b), t);
+                    throw fail(t, a, b);
                 }
-                if (pure) {
-                    seed = random.nextLong();
-                    random = RandomSource.create(seed);
-                }
-            }
+            });
         }
     }
 
@@ -310,30 +326,16 @@ public class Property {
         }
 
         public void check(FailingTriConsumer<A, B, C> fn) {
-            if (timeout != null) {
-                checkWithTimeout(() -> checkInternal(fn));
-                return;
-            }
-            checkInternal(fn);
-        }
-
-        private void checkInternal(FailingTriConsumer<A, B, C> fn) {
-            RandomSource random = RandomSource.create(seed);
-            for (int i = 0; i < examples; i++) {
+            runExamples(random -> {
                 A a = null;
                 B b = null;
                 C c = null;
                 try {
-                    checkInterrupted();
                     fn.accept(a = as.next(random), b = bs.next(random), c = cs.next(random));
                 } catch (Throwable t) {
-                    throw new PropertyError(propertyError(this, t, a, b, c), t);
+                    throw fail(t, a, b, c);
                 }
-                if (pure) {
-                    seed = random.nextLong();
-                    random = RandomSource.create(seed);
-                }
-            }
+            });
         }
     }
 

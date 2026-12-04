@@ -65,68 +65,64 @@ public class Stateful {
             return this;
         }
 
-        @SuppressWarnings({"rawtypes", "unchecked"})
         public <State, SystemUnderTest> void check(Commands<State, SystemUnderTest> commands) {
-            RandomSource rs = RandomSource.create(seed);
-            for (int i = 0; i < examples; i++) {
-                State state = null;
-                List<String> history = new ArrayList<>(steps);
-                int seenCommands = 0;
-                List<Long> historyTiming = stepTimeout == null ? null : new ArrayList<>();
+            runExamples(rs -> checkExample(rs, commands));
+        }
+
+        @SuppressWarnings({"rawtypes", "unchecked"})
+        private <State, SystemUnderTest> void checkExample(RandomSource rs, Commands<State, SystemUnderTest> commands) {
+            State state = null;
+            List<String> history = new ArrayList<>(steps);
+            int seenCommands = 0;
+            List<Long> historyTiming = stepTimeout == null ? null : new ArrayList<>();
+            try {
+                state = commands.genInitialState().next(rs);
+                SystemUnderTest sut = commands.createSut(state);
+
                 try {
-                    Property.checkInterrupted();
-
-                    state = commands.genInitialState().next(rs);
-                    SystemUnderTest sut = commands.createSut(state);
-
-                    try {
-                        for (int j = 0; j < steps; j++) {
-                            Gen<Command<State, SystemUnderTest, ?>> cmdGen = commands.commands(state);
-                            Command<State, SystemUnderTest, ?> cmd = cmdGen.next(rs);
-                            for (int a = 0; cmd.checkPreconditions(state) != PreCheckResult.Ok && a < 42; a++) {
-                                if (a == 41) throw new IllegalArgumentException("Unable to find next command");
-                                cmd = cmdGen.next(rs);
-                            }
-                            if (cmd instanceof MultistepCommand) {
-                                for (Command<State, SystemUnderTest, ?> sub :
-                                        ((MultistepCommand<State, SystemUnderTest>) cmd)) {
-                                    seenCommands++;
-                                    history.add(sub.detailed(state));
-                                    process(sub, state, sut, seenCommands, historyTiming);
-                                }
-                            } else {
-                                seenCommands++;
-                                history.add(cmd.detailed(state));
-                                process(cmd, state, sut, seenCommands, historyTiming);
-                            }
+                    for (int j = 0; j < steps; j++) {
+                        Property.checkInterrupted();
+                        Gen<Command<State, SystemUnderTest, ?>> cmdGen = commands.commands(state);
+                        Command<State, SystemUnderTest, ?> cmd = cmdGen.next(rs);
+                        for (int a = 0; cmd.checkPreconditions(state) != PreCheckResult.Ok && a < 42; a++) {
+                            if (a == 41) throw new IllegalArgumentException("Unable to find next command");
+                            cmd = cmdGen.next(rs);
                         }
-                        commands.destroySut(sut, null);
-                        commands.destroyState(state, null);
-                        commands.onSuccess(state, sut, maybeRewriteHistory(history, historyTiming));
-                    } catch (Throwable t) {
-                        State finalState = state;
-                        safeHandle(
-                                t,
-                                () -> commands.onFailure(
-                                        finalState, sut, maybeRewriteHistory(history, historyTiming), t));
-                        safeHandle(t, () -> commands.destroySut(sut, t));
-                        safeHandle(t, () -> commands.destroyState(finalState, t));
-                        throw t;
+                        if (cmd instanceof MultistepCommand) {
+                            for (Command<State, SystemUnderTest, ?> sub :
+                                    ((MultistepCommand<State, SystemUnderTest>) cmd)) {
+                                Property.checkInterrupted();
+                                seenCommands++;
+                                history.add(sub.detailed(state));
+                                process(sub, state, sut, seenCommands, historyTiming);
+                            }
+                        } else {
+                            seenCommands++;
+                            history.add(cmd.detailed(state));
+                            process(cmd, state, sut, seenCommands, historyTiming);
+                        }
                     }
+                    commands.destroySut(sut, null);
+                    commands.destroyState(state, null);
+                    commands.onSuccess(state, sut, maybeRewriteHistory(history, historyTiming));
                 } catch (Throwable t) {
-                    throw new Property.PropertyError(
-                            statefulPropertyError(
-                                    this, t, state, seenCommands, maybeRewriteHistory(history, historyTiming)),
-                            t);
+                    State finalState = state;
+                    safeHandle(
+                            t,
+                            () -> commands.onFailure(finalState, sut, maybeRewriteHistory(history, historyTiming), t));
+                    safeHandle(t, () -> commands.destroySut(sut, t));
+                    safeHandle(t, () -> commands.destroyState(finalState, t));
+                    throw t;
                 }
-                if (pure) {
-                    seed = rs.nextLong();
-                    rs = RandomSource.create(seed);
-                }
+            } catch (Throwable t) {
+                State finalState = state;
+                int failingStep = seenCommands;
+                List<String> finalHistory = maybeRewriteHistory(history, historyTiming);
+                throw failWithDetails(t, sb -> appendStatefulDetails(sb, this, finalState, failingStep, finalHistory));
             }
         }
 
-        private static void safeHandle(Throwable t, CommandsBuilder.FailingRunnable fn) {
+        private static void safeHandle(Throwable t, Property.FailingRunnable fn) {
             try {
                 fn.run();
             } catch (Throwable t2) {
@@ -162,9 +158,8 @@ public class Stateful {
         }
     }
 
-    private static String statefulPropertyError(
-            StatefulBuilder input, Throwable cause, Object state, int failingStep, List<String> history) {
-        StringBuilder sb = Property.propertyErrorCommon(input, cause);
+    private static void appendStatefulDetails(
+            StringBuilder sb, StatefulBuilder input, Object state, int failingStep, List<String> history) {
         sb.append("Steps: ").append(input.steps).append('\n');
         sb.append("Failing Step: ").append(failingStep).append('\n');
         sb.append("Values:\n");
@@ -176,7 +171,6 @@ public class Stateful {
                 .append('\n');
         sb.append("\tHistory:").append('\n');
         addList(sb, "\t\t", history);
-        return sb.toString();
     }
 
     private static void addList(StringBuilder sb, String prefix, List<String> list) {
