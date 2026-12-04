@@ -132,6 +132,8 @@ class FuzzUtilitiesTest {
             assertThat(byteGen.next(rs).length).isBetween(4, 16);
         }
         assertThat(Gens.bytes().ofLength(8).next(rs)).hasSize(8);
+        assertThat(Gens.bytes().ofLength(Gens.ints().between(2, 6)).next(rs).length)
+                .isBetween(2, 6);
 
         ByteBuffer heap = Gens.byteBuffers().heap(4, 8).next(rs);
         assertThat(heap.isDirect()).isFalse();
@@ -163,15 +165,43 @@ class FuzzUtilitiesTest {
             Map<Integer, String> m = mapGen.next(rs);
             assertThat(m.size()).isBetween(2, 6);
         }
+        Gen<Map<Integer, String>> mapByIntGen = Gens.maps(
+                        Gens.ints().between(0, 100).boxed(), Gens.constant("v"))
+                .ofSize(Gens.ints().between(1, 4));
+        for (int i = 0; i < 10; i++) {
+            assertThat(mapByIntGen.next(rs).size()).isBetween(1, 4);
+        }
+        Gen<Map<Integer, String>> impossibleMap =
+                Gens.maps(Gens.ints().between(0, 1).boxed(), Gens.constant("v")).ofSize(5);
+        assertThatThrownBy(() -> impossibleMap.next(rs)).isInstanceOf(IllegalStateException.class);
 
-        List<String> source = List.of("a", "b", "c", "d", "e");
+        List<String> source = new ArrayList<>(List.of("a", "b", "c", "d", "e"));
         Gen<List<String>> subsetGen = Gens.subsets(source).ofLengthBetween(1, 4);
+        source.clear();
+        List<String> expectedSource = List.of("a", "b", "c", "d", "e");
         for (int i = 0; i < 20; i++) {
             List<String> sub = subsetGen.next(rs);
             assertThat(sub.size()).isBetween(1, 4);
             assertThat(new HashSet<>(sub)).hasSize(sub.size());
-            assertThat(source).containsAll(sub);
+            assertThat(expectedSource).containsAll(sub);
         }
+        assertThat(Gens.subsets(expectedSource).ofLength(0).next(rs)).isEmpty();
+        assertThat(Gens.subsets(expectedSource).ofLength(5).next(rs))
+                .containsExactlyInAnyOrderElementsOf(expectedSource);
+        assertThat(Gens.subsets(expectedSource)
+                        .ofLength(Gens.ints().between(2, 3))
+                        .next(rs)
+                        .size())
+                .isBetween(2, 3);
+        assertThatThrownBy(() -> Gens.subsets(expectedSource).ofLength(-1).next(rs))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> Gens.subsets(expectedSource).ofLength(6).next(rs))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThat(Gens.subsets(List.of()).ofLength(0).next(rs)).isEmpty();
+        assertThatThrownBy(() -> Gens.subsets(List.of()).ofLength(1).next(rs))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> Gens.subsets(List.of()).ofLength(-1).next(rs))
+                .isInstanceOf(IllegalArgumentException.class);
     }
 
     @Test
@@ -268,11 +298,17 @@ class FuzzUtilitiesTest {
         for (int i = 0; i < 30; i++) {
             assertThat(withoutB.next(rs)).isIn("a", "c");
         }
-        Choices<String> randomChoices = Gens.choices()
+        Choices<String> randomChoicesMeta =
+                Gens.choices().random(new String[] {"x", "y"}).next(rs);
+        assertThat(randomChoicesMeta.next(rs)).isIn("x", "y");
+        Choices<String> biasedChoicesMeta = Gens.choices()
                 .random(new String[] {"x", "y"}, new float[] {1f, 4f})
                 .next(rs);
-        assertThat(randomChoices.next(rs)).isIn("x", "y");
+        assertThat(biasedChoicesMeta.next(rs)).isIn("x", "y");
         assertThat(Gens.choices().uniform("only").next(rs)).isEqualTo("only");
+        assertThatThrownBy(() -> Gens.choices().random(new String[0])).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> Gens.choices().random(new String[] {"a"}, new float[] {1f, 2f}))
+                .isInstanceOf(IllegalArgumentException.class);
     }
 
     @Test

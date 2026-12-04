@@ -178,6 +178,38 @@ class SequenceGensTest {
     }
 
     @Test
+    void sequencesAcceptIntGenSize() {
+        IntGen sizeGen = Gens.ints().between(2, 5);
+
+        Gen<List<Integer>> listGen =
+                Gens.lists(Gens.ints().between(0, 100).boxed()).unique().ofSize(sizeGen);
+        qt().withExamples(30).withPure(true).forAll(listGen).check(list -> {
+            assertThat(list.size()).isBetween(2, 5);
+            assertThat(new HashSet<>(list)).hasSameSizeAs(list);
+        });
+
+        Gen<String[]> arrayGen = Gens.arrays(
+                        String.class, Gens.strings().asciiVisible().ofLength(3))
+                .ofSize(sizeGen);
+        qt().withExamples(30).withPure(true).forAll(arrayGen).check(array -> {
+            assertThat(array.length).isBetween(2, 5);
+        });
+
+        Gen<int[]> intArrayGen =
+                Gens.arrays(Gens.ints().between(0, 100)).unique().ofSize(sizeGen);
+        qt().withExamples(30).withPure(true).forAll(intArrayGen).check(array -> {
+            assertThat(array.length).isBetween(2, 5);
+            Set<Integer> seen = new HashSet<>();
+            for (int v : array) assertThat(seen.add(v)).isTrue();
+        });
+
+        Gen<long[]> longArrayGen = Gens.arrays(Gens.longs().between(0L, 100L)).ofSize(sizeGen);
+        qt().withExamples(30).withPure(true).forAll(longArrayGen).check(array -> {
+            assertThat(array.length).isBetween(2, 5);
+        });
+    }
+
+    @Test
     void statefulDynamicWeightsResetBetweenExamples() {
         AtomicInteger weightSamples = new AtomicInteger();
         int examples = 5;

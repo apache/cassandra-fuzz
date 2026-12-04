@@ -149,16 +149,71 @@ final class Distributions {
     }
 
     static double[] zipfCumulativeWeights(int size) {
+        return zipfCumulativeWeights(size, false);
+    }
+
+    static double[] zipfCumulativeWeights(int size, boolean reversed) {
         if (size <= 0) {
             throw new IllegalArgumentException("size must be positive; got " + size);
         }
         double[] cumulative = new double[size];
         double sum = 0.0;
         for (int i = 0; i < size; i++) {
-            sum += 1.0 / (i + 1);
+            sum += reversed ? 1.0 / (size - i) : 1.0 / (i + 1);
             cumulative[i] = sum;
         }
         return normalizeCumulative(cumulative, sum);
+    }
+
+    static double[] medianBiasedCumulativeWeights(int size, int median) {
+        if (size <= 0) {
+            throw new IllegalArgumentException("size must be positive; got " + size);
+        }
+        if (median < 0 || median >= size) {
+            throw new IllegalArgumentException("median (" + median + ") must be in [0, " + size + ")");
+        }
+        if (size == 1) {
+            return new double[] {1.0};
+        }
+        double[] cumulative = new double[size];
+        double sum = 0.0;
+        if (median == 0) {
+            double tail = 0.5 / size;
+            sum += 0.5 + tail;
+            cumulative[0] = sum;
+            for (int i = 1; i < size; i++) {
+                sum += tail;
+                cumulative[i] = sum;
+            }
+        } else {
+            double low = 0.5 / median;
+            double high = 0.5 / (size - median);
+            for (int i = 0; i < median; i++) {
+                sum += low;
+                cumulative[i] = sum;
+            }
+            for (int i = median; i < size; i++) {
+                sum += high;
+                cumulative[i] = sum;
+            }
+        }
+        return normalizeCumulative(cumulative, sum);
+    }
+
+    static double[] mixedCumulativeWeights(RandomSource rs, int size) {
+        if (size <= 0) {
+            throw new IllegalArgumentException("size must be positive; got " + size);
+        }
+        if (size == 1) {
+            return new double[] {1.0};
+        }
+        return switch (rs.nextInt(0, 4)) {
+            case 0 -> uniformCumulativeWeights(size);
+            case 1 -> medianBiasedCumulativeWeights(size, rs.nextInt(0, size));
+            case 2 -> zipfCumulativeWeights(size, rs.nextBoolean());
+            case 3 -> randomCumulativeWeights(rs, size);
+            default -> throw new AssertionError();
+        };
     }
 
     static IntGen zipfIndex(int size) {

@@ -192,6 +192,11 @@ class DistributionsTest {
         assertIntRangeBounds(
                 Gens.mixedDistribution(Integer.MIN_VALUE, Integer.MAX_VALUE, 4), Integer.MIN_VALUE, Integer.MAX_VALUE);
 
+        // IntDSL / LongDSL mixedDistribution entry points
+        assertIntRangeBounds(Gens.ints().mixedDistribution(0, 100), 0, 100);
+        assertIntRangeBounds(Gens.ints().mixedDistribution(0, 100, 4), 0, 100);
+        assertLongRangeBounds(Gens.longs().mixedDistribution(0L, 100L), 0L, 100L);
+
         // Long ranges including edge sizes 1, 2, 200, 201, Long.MAX_VALUE
         assertLongRangeBounds(Gens.mixedDistribution(0L, 1L), 0L, 1L);
         assertLongRangeBounds(Gens.mixedDistribution(0L, 2L), 0L, 2L);
@@ -240,7 +245,8 @@ class DistributionsTest {
             assertThat(withoutB.next(rs)).isEqualTo("a");
         }
         assertThat(withoutB.without("missing")).isSameAs(withoutB);
-        assertThatThrownBy(() -> Choices.uniform("only").without("only")).isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(() -> Gens.choices().uniform("only").without("only"))
+                .isInstanceOf(IllegalStateException.class);
 
         // Choices.random & bias
         Choices<String> random = Gens.choices().random(rs, new String[] {"x", "y", "z"});
@@ -252,6 +258,65 @@ class DistributionsTest {
         for (int i = 0; i < 100; i++) {
             assertThat(biased.next(rs)).isEqualTo("y");
         }
+
+        // Choices.zipf (forward & reversed)
+        Choices<String> zipf = Gens.choices().zipf("first", "second", "third", "fourth");
+        int firstCount = 0;
+        int fourthCount = 0;
+        for (int i = 0; i < 4000; i++) {
+            String pick = zipf.next(rs);
+            if ("first".equals(pick)) firstCount++;
+            else if ("fourth".equals(pick)) fourthCount++;
+        }
+        assertThat(firstCount).isGreaterThan(fourthCount * 2);
+
+        Choices<String> reversedZipf = Gens.choices().zipfReversed("first", "second", "third", "fourth");
+        int revFirst = 0;
+        int revFourth = 0;
+        for (int i = 0; i < 4000; i++) {
+            String pick = reversedZipf.next(rs);
+            if ("first".equals(pick)) revFirst++;
+            else if ("fourth".equals(pick)) revFourth++;
+        }
+        assertThat(revFourth).isGreaterThan(revFirst * 2);
+        Choices<String> zipfWithoutFirst = zipf.without("first");
+        assertThat(zipfWithoutFirst.size()).isEqualTo(3);
+        for (int i = 0; i < 200; i++) {
+            assertThat(zipfWithoutFirst.next(rs)).isIn("second", "third", "fourth");
+        }
+
+        // Choices.medianBiased (median == 0 and 0 < median < size)
+        Choices<Integer> medianZero = Gens.choices().medianBiased(0, 0, 1, 2, 3);
+        int zeroHits = 0;
+        for (int i = 0; i < 4000; i++) {
+            if (medianZero.next(rs) == 0) zeroHits++;
+        }
+        // Expected probability for index 0 is 0.5 + 0.5/4 = 0.625
+        assertThat(zeroHits).isBetween(2300, 2700);
+
+        Choices<Integer> medianOne = Gens.choices().medianBiased(1, 0, 1, 2, 3);
+        int lowHits = 0;
+        for (int i = 0; i < 4000; i++) {
+            if (medianOne.next(rs) == 0) lowHits++;
+        }
+        // Expected probability for index 0 (the sole element in [0, 1)) is 0.5
+        assertThat(lowHits).isBetween(1800, 2200);
+        assertThatThrownBy(() -> Gens.choices().medianBiased(-1, "a", "b"))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> Gens.choices().medianBiased(2, "a", "b")).isInstanceOf(IllegalArgumentException.class);
+
+        // Choices.mixedDistribution
+        Gen<Choices<String>> mixedChoices = Gens.choices().mixedDistribution("a", "b", "c", "d");
+        for (int i = 0; i < 40; i++) {
+            Choices<String> instance = mixedChoices.next(rs);
+            assertThat(instance.size()).isEqualTo(4);
+            assertThat(instance.next(rs)).isIn("a", "b", "c", "d");
+            Choices<String> reduced = instance.without("a");
+            assertThat(reduced.size()).isEqualTo(3);
+            assertThat(reduced.next(rs)).isIn("b", "c", "d");
+        }
+        assertThat(Gens.choices().mixedDistribution("only").next(rs).next(rs)).isEqualTo("only");
+        assertThatThrownBy(() -> Gens.choices().mixedDistribution()).isInstanceOf(IllegalArgumentException.class);
 
         // Gens.oneOf() builder
         Gen<String> oneOf = Gens.<String>oneOf()

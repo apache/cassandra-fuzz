@@ -21,6 +21,7 @@ package org.apache.cassandra.fuzz.examples;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.List;
+import org.apache.cassandra.fuzz.Choices;
 import org.apache.cassandra.fuzz.Gen;
 import org.apache.cassandra.fuzz.Gens;
 import org.apache.cassandra.fuzz.IntGen;
@@ -83,5 +84,23 @@ class GenExamplesTest {
 
         assertThat(roleGen.next(rs)).isIn("reader", "writer", "admin");
         assertThat(teamGen.next(rs)).hasSizeBetween(1, 5);
+    }
+
+    @Test
+    void choicesDistributionsAndRemoval() {
+        RandomSource rs = RandomSource.create(11L);
+        // @start region="gen-choices"
+        // Fixed Zipfian or median-biased choices, or a mixed meta-distribution across all shapes
+        Choices<String> zipf = Gens.choices().zipf("hot", "warm", "cold");
+        Choices<String> biased = Gens.choices().medianBiased(1, "a", "b", "c", "d");
+        Gen<Choices<String>> mixed = Gens.choices().mixedDistribution("read", "write", "delete");
+
+        // Remove an option mid-test while renormalizing the remaining weights
+        Choices<String> active = mixed.next(rs).without("delete");
+        // @end
+
+        assertThat(zipf.next(rs)).isIn("hot", "warm", "cold");
+        assertThat(biased.next(rs)).isIn("a", "b", "c", "d");
+        assertThat(active.next(rs)).isIn("read", "write");
     }
 }

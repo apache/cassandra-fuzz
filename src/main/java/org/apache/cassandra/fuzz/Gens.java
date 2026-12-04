@@ -42,7 +42,6 @@ import java.util.Set;
 import java.util.SortedSet;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
-import java.util.function.BooleanSupplier;
 import java.util.function.Function;
 import java.util.function.IntPredicate;
 import java.util.function.Supplier;
@@ -153,6 +152,8 @@ public class Gens {
         private final Map<Gen<T>, Integer> weighted = new LinkedHashMap<>();
         private final Set<Gen<T>> unweighted = new LinkedHashSet<>();
         private IntGen unknownWeightGen = Gens.ints().between(1, 10);
+
+        private OneOfBuilder() {}
 
         public OneOfBuilder<T> add(Gen<T> gen) {
             unweighted.add(gen);
@@ -365,62 +366,6 @@ public class Gens {
         if (array.size() == 1) return ignore -> array.get(0);
         IntGen indexGen = Distributions.zipfIndex(array.size());
         return rs -> array.get(indexGen.nextInt(rs));
-    }
-
-    /**
-     * Creates a generator that produces a subset of the input list.
-     * <p>
-     * Elements are selected randomly from the input list without modifying it; the subset returned may not reflect
-     * the original order.
-     *
-     * @param <T> the type of elements in the list
-     * @param input the source list to select elements from
-     * @return a generator that produces variable-sized random subsets of the input list
-     * @throws IndexOutOfBoundsException if sizeGen produces a value outside the list's range
-     */
-    public static <T> Gen<List<T>> select(List<T> input) {
-        return select(input, rs -> rs.nextInt(0, input.size() + 1));
-    }
-
-    /**
-     * Creates a generator that produces a subset of the input list.
-     * <p>
-     * Elements are selected randomly from the input list without modifying it; the subset returned may not reflect
-     * the original order.
-     *
-     * @param <T> the type of elements in the list
-     * @param input the source list to select elements from
-     * @param size fixed length of how many elements to return
-     * @return a generator that produces fixed-sized random subsets of the input list
-     * @throws IndexOutOfBoundsException if sizeGen produces a value outside the list's range
-     */
-    public static <T> Gen<List<T>> select(List<T> input, int size) {
-        return select(input, ignore -> size);
-    }
-
-    /**
-     * Creates a generator that produces a subset of the input list.
-     * <p>
-     * Elements are selected randomly from the input list without modifying it; the subset returned may not reflect
-     * the original order.
-     *
-     * @param <T> the type of elements in the list
-     * @param input the source list to select elements from
-     * @param sizeGen a generator that determines how many elements to select
-     * @return a generator that produces variable-sized random subsets of the input list
-     * @throws IndexOutOfBoundsException if sizeGen produces a value outside the list's range
-     */
-    public static <T> Gen<List<T>> select(List<T> input, IntGen sizeGen) {
-        if (input.isEmpty()) return constant(input);
-        return rs -> {
-            int size = sizeGen.nextInt(rs);
-            if (size == 0) return List.of();
-            Objects.checkFromIndexSize(0, size, input.size());
-            List<T> remaining = new ArrayList<>(input);
-            List<T> list = new ArrayList<>(size);
-            for (int i = 0; i < size; i++) list.add(remaining.remove(rs.nextInt(0, remaining.size())));
-            return list;
-        };
     }
 
     public static Gen<IntGen> randomWeights(int[] array) {
@@ -675,8 +620,13 @@ public class Gens {
         return new StringDSL();
     }
 
-    public static ByteArrayDSL bytes() {
-        return new ByteArrayDSL();
+    public static SizeBuilder<byte[]> bytes() {
+        return new SizeBuilder<>(sizeGen -> rs -> {
+            int size = sizeGen.nextInt(rs);
+            byte[] bytes = new byte[size];
+            rs.nextBytes(bytes);
+            return bytes;
+        });
     }
 
     public static ByteBufferDSL byteBuffers() {
@@ -688,12 +638,16 @@ public class Gens {
     }
 
     /**
-     * Returns a {@link SizeBuilder} producing random subsets (without duplicates, in deterministic order)
+     * Returns a {@link SizeBuilder} producing random subsets (without duplicates, in random order)
      * of {@code source}.
+     *
+     * @param <T> the type of elements in the list
+     * @param source the source list to select elements from
+     * @return a {@link SizeBuilder} for generating subsets of {@code source}
      */
     public static <T> SizeBuilder<List<T>> subsets(List<T> source) {
         Objects.requireNonNull(source, "source");
-        List<T> copy = List.copyOf(source);
+        List<T> copy = new ArrayList<>(source);
         return new SizeBuilder<>(sizeGen -> rs -> {
             int size = sizeGen.nextInt(rs);
             if (size < 0 || size > copy.size()) {
@@ -761,11 +715,9 @@ public class Gens {
         return new RandomWalkRange(rs, min, max);
     }
 
-    public static BooleanSupplier supplier(Gen<Boolean> gen, RandomSource rs) {
-        return () -> gen.next(rs);
-    }
-
     public static class BooleanDSL {
+        private BooleanDSL() {}
+
         public Gen<Boolean> all() {
             return RandomSource::nextBoolean;
         }
@@ -847,6 +799,8 @@ public class Gens {
     }
 
     public static class IntDSL {
+        private IntDSL() {}
+
         public IntGen of(int value) {
             return r -> value;
         }
@@ -902,6 +856,8 @@ public class Gens {
     }
 
     public static class LongDSL {
+        private LongDSL() {}
+
         public LongGen of(long value) {
             return r -> value;
         }
@@ -929,9 +885,18 @@ public class Gens {
             }
             return r -> r.nextLog2UniformLong(minInclusive, maxInclusive);
         }
+
+        /**
+         * See {@link Gens#mixedDistribution(long, long)}.
+         */
+        public Gen<LongGen> mixedDistribution(long minInclusive, long maxExclusive) {
+            return Gens.mixedDistribution(minInclusive, maxExclusive);
+        }
     }
 
     public static class EnumDSL {
+        private EnumDSL() {}
+
         public <T extends Enum<T>> Gen<T> all(Class<T> klass) {
             return pick(klass.getEnumConstants());
         }
@@ -963,6 +928,8 @@ public class Gens {
     }
 
     public static class StringDSL {
+        private StringDSL() {}
+
         public Gen<String> of(IntGen sizes, char[] domain) {
             // note, map is overloaded so String::new is ambugious to javac, so need a lambda here
             return charArray(sizes, domain).map(c -> new String(c));
@@ -1089,7 +1056,7 @@ public class Gens {
     public static class SizeBuilder<T> {
         private final Function<IntGen, Gen<T>> fn;
 
-        public SizeBuilder(Function<IntGen, Gen<T>> fn) {
+        private SizeBuilder(Function<IntGen, Gen<T>> fn) {
             this.fn = fn;
         }
 
@@ -1106,27 +1073,9 @@ public class Gens {
         }
     }
 
-    public static class ByteArrayDSL {
-        public Gen<byte[]> ofLength(int size) {
-            return ofLength(ints().of(size));
-        }
-
-        public Gen<byte[]> ofLengthBetween(int min, int max) {
-            return ofLength(ints().between(min, max));
-        }
-
-        public Gen<byte[]> ofLength(IntGen sizeGen) {
-            Objects.requireNonNull(sizeGen, "sizeGen");
-            return rs -> {
-                int size = sizeGen.nextInt(rs);
-                byte[] bytes = new byte[size];
-                rs.nextBytes(bytes);
-                return bytes;
-            };
-        }
-    }
-
     public static class ByteBufferDSL {
+        private ByteBufferDSL() {}
+
         public Gen<ByteBuffer> heap(int min, int max) {
             return heap(ints().between(min, max));
         }
@@ -1200,34 +1149,38 @@ public class Gens {
         private final Gen<K> keyGen;
         private final Gen<V> valueGen;
 
-        public MapDSL(Gen<K> keyGen, Gen<V> valueGen) {
+        private MapDSL(Gen<K> keyGen, Gen<V> valueGen) {
             this.keyGen = Objects.requireNonNull(keyGen, "keyGen");
             this.valueGen = Objects.requireNonNull(valueGen, "valueGen");
         }
 
         public Gen<Map<K, V>> ofSize(int size) {
-            return ofSizes(ints().of(size));
+            return ofSize(ints().of(size));
         }
 
         public Gen<Map<K, V>> ofSizeBetween(int min, int max) {
-            return ofSizes(ints().between(min, max));
+            return ofSize(ints().between(min, max));
         }
 
-        public Gen<Map<K, V>> ofSizes(IntGen sizeGen) {
+        public Gen<Map<K, V>> ofSize(IntGen sizeGen) {
             Objects.requireNonNull(sizeGen, "sizeGen");
             return rs -> {
                 int size = sizeGen.nextInt(rs);
-                Map<K, V> map = new LinkedHashMap<>(size);
-                Gen<K> uniqueKeys = keyGen.filter(k -> !map.containsKey(k));
-                for (int i = 0; i < size; i++) {
-                    map.put(uniqueKeys.next(rs), valueGen.next(rs));
-                }
+                if (size < 0) throw new IllegalArgumentException("Map size must be >= 0; got " + size);
+                Map<K, V> map = LinkedHashMap.newLinkedHashMap(size);
+                fillUnique(size, Uniqueness.STRICT, ignored -> {
+                    K key = keyGen.next(rs);
+                    if (map.containsKey(key)) return false;
+                    map.put(key, valueGen.next(rs));
+                    return true;
+                });
                 return map;
             };
         }
     }
 
     public static class UuidDSL {
+        private UuidDSL() {}
         /**
          * Version-4 (random) IETF-variant {@link UUID}.
          */
@@ -1252,6 +1205,8 @@ public class Gens {
     }
 
     public static class InetAddressDSL {
+        private InetAddressDSL() {}
+
         public Gen<byte[]> ipv4Bytes() {
             return bytes().ofLength(4);
         }
@@ -1284,6 +1239,8 @@ public class Gens {
     }
 
     public static class BigIntegerDSL {
+        private BigIntegerDSL() {}
+
         public Gen<BigInteger> all() {
             return ofBitsBetween(0, 128);
         }
@@ -1310,6 +1267,8 @@ public class Gens {
     }
 
     public static class BigDecimalDSL {
+        private BigDecimalDSL() {}
+
         public Gen<BigDecimal> all() {
             return of(ints().between(-100, 100), bigIntegers().all());
         }
@@ -1324,6 +1283,8 @@ public class Gens {
     public static class InstantDSL {
         private static final Instant DEFAULT_MIN = Instant.parse("1970-01-01T00:00:00Z");
         private static final Instant DEFAULT_MAX = Instant.parse("2070-01-01T00:00:00Z");
+
+        private InstantDSL() {}
 
         public Gen<Instant> all() {
             return between(DEFAULT_MIN, DEFAULT_MAX);
@@ -1350,6 +1311,8 @@ public class Gens {
     }
 
     public static class DurationDSL {
+        private DurationDSL() {}
+
         public Gen<Duration> between(Duration minInclusive, Duration maxInclusive) {
             Objects.requireNonNull(minInclusive, "minInclusive");
             Objects.requireNonNull(maxInclusive, "maxInclusive");
@@ -1368,7 +1331,15 @@ public class Gens {
         }
     }
 
+    /**
+     * Builder for {@link Choices} generators supporting uniform, weighted, Zipfian, median-biased,
+     * random-weight, and mixed distributions with dynamic option removal via {@link Choices#without(Object)}.
+     *
+     * {@snippet class="org.apache.cassandra.fuzz.examples.GenExamplesTest" region="gen-choices"}
+     */
     public static class ChoicesDSL {
+        private ChoicesDSL() {}
+
         @SafeVarargs
         public final <T> Choices<T> uniform(T... options) {
             return Choices.uniform(options);
@@ -1378,12 +1349,39 @@ public class Gens {
             return Choices.weighted(options, proportionalWeights);
         }
 
+        @SafeVarargs
+        public final <T> Choices<T> zipf(T... options) {
+            return Choices.zipf(options, false);
+        }
+
+        @SafeVarargs
+        public final <T> Choices<T> zipfReversed(T... options) {
+            return Choices.zipf(options, true);
+        }
+
+        @SafeVarargs
+        public final <T> Choices<T> medianBiased(int median, T... options) {
+            return Choices.medianBiased(median, options);
+        }
+
+        @SafeVarargs
+        public final <T> Gen<Choices<T>> mixedDistribution(T... options) {
+            Choices.validateOptions(options);
+            T[] copy = options.clone();
+            return rs -> Choices.mixed(rs, copy);
+        }
+
         public <T> Gen<Choices<T>> random(T[] options) {
-            return rs -> Choices.random(rs, options);
+            Choices.validateOptions(options);
+            T[] copy = options.clone();
+            return rs -> Choices.random(rs, copy);
         }
 
         public <T> Gen<Choices<T>> random(T[] options, float[] bias) {
-            return rs -> Choices.random(rs, options, bias);
+            Choices.validateOptionsAndWeights(options, bias, "bias");
+            T[] optionsCopy = options.clone();
+            float[] biasCopy = bias.clone();
+            return rs -> Choices.random(rs, optionsCopy, biasCopy);
         }
 
         public <T> Choices<T> random(RandomSource rs, T[] options) {
@@ -1428,7 +1426,7 @@ public class Gens {
         private final Gen<T> fn;
         private final Uniqueness uniqueness;
 
-        public ListDSL(Gen<T> fn) {
+        private ListDSL(Gen<T> fn) {
             this(fn, Uniqueness.NONE);
         }
 
@@ -1448,8 +1446,8 @@ public class Gens {
         }
 
         @Override
-        public Gen<List<T>> ofSizeBetween(int minSize, int maxSize) {
-            IntGen sizeGen = ints().between(minSize, maxSize);
+        public Gen<List<T>> ofSize(IntGen sizeGen) {
+            Objects.requireNonNull(sizeGen, "sizeGen");
             if (uniqueness == Uniqueness.NONE) {
                 return r -> {
                     int size = sizeGen.nextInt(r);
@@ -1478,7 +1476,7 @@ public class Gens {
         private final Gen<T> fn;
         private final Uniqueness uniqueness;
 
-        public ArrayDSL(Class<T> type, Gen<T> fn) {
+        private ArrayDSL(Class<T> type, Gen<T> fn) {
             this(type, fn, Uniqueness.NONE);
         }
 
@@ -1499,8 +1497,8 @@ public class Gens {
         }
 
         @Override
-        public Gen<T[]> ofSizeBetween(int minSize, int maxSize) {
-            IntGen sizeGen = ints().between(minSize, maxSize);
+        public Gen<T[]> ofSize(IntGen sizeGen) {
+            Objects.requireNonNull(sizeGen, "sizeGen");
             if (uniqueness == Uniqueness.NONE) {
                 return r -> {
                     int size = sizeGen.nextInt(r);
@@ -1530,7 +1528,7 @@ public class Gens {
         private final IntGen fn;
         private final Uniqueness uniqueness;
 
-        public IntArrayDSL(IntGen fn) {
+        private IntArrayDSL(IntGen fn) {
             this(fn, Uniqueness.NONE);
         }
 
@@ -1550,8 +1548,8 @@ public class Gens {
         }
 
         @Override
-        public Gen<int[]> ofSizeBetween(int minSize, int maxSize) {
-            IntGen sizeGen = ints().between(minSize, maxSize);
+        public Gen<int[]> ofSize(IntGen sizeGen) {
+            Objects.requireNonNull(sizeGen, "sizeGen");
             if (uniqueness == Uniqueness.NONE) {
                 return r -> {
                     int size = sizeGen.nextInt(r);
@@ -1579,7 +1577,7 @@ public class Gens {
         private final LongGen fn;
         private final Uniqueness uniqueness;
 
-        public LongArrayDSL(LongGen fn) {
+        private LongArrayDSL(LongGen fn) {
             this(fn, Uniqueness.NONE);
         }
 
@@ -1599,8 +1597,8 @@ public class Gens {
         }
 
         @Override
-        public Gen<long[]> ofSizeBetween(int minSize, int maxSize) {
-            IntGen sizeGen = ints().between(minSize, maxSize);
+        public Gen<long[]> ofSize(IntGen sizeGen) {
+            Objects.requireNonNull(sizeGen, "sizeGen");
             if (uniqueness == Uniqueness.NONE) {
                 return r -> {
                     int size = sizeGen.nextInt(r);
@@ -1629,7 +1627,11 @@ public class Gens {
 
         A uniqueBestEffort();
 
-        Gen<B> ofSizeBetween(int min, int max);
+        Gen<B> ofSize(IntGen sizeGen);
+
+        default Gen<B> ofSizeBetween(int min, int max) {
+            return ofSize(ints().between(min, max));
+        }
 
         default Gen<B> ofSize(int size) {
             return ofSizeBetween(size, size);

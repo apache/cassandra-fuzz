@@ -27,6 +27,7 @@ import java.util.Objects;
  * <p>
  * Supports uniform, explicit proportional weights, random weights (with optional per-option bias),
  * and dynamic removal with automatic weight renormalization via {@link #without(Object)}.
+ * Create instances via {@link Gens#choices()}.
  *
  * @param <T> the option type
  */
@@ -39,49 +40,59 @@ public final class Choices<T> implements Gen<T> {
         this.cumulativeProbabilities = cumulativeProbabilities;
     }
 
-    @SafeVarargs
-    public static <T> Choices<T> uniform(T... options) {
+    static void validateOptions(Object[] options) {
         Objects.requireNonNull(options, "options");
         if (options.length == 0) {
             throw new IllegalArgumentException("options must not be empty");
         }
+    }
+
+    static void validateOptionsAndWeights(Object[] options, float[] weights, String weightsName) {
+        validateOptions(options);
+        Objects.requireNonNull(weights, weightsName);
+        if (options.length != weights.length) {
+            throw new IllegalArgumentException(
+                    "options.length (" + options.length + ") != " + weightsName + ".length (" + weights.length + ")");
+        }
+    }
+
+    @SafeVarargs
+    static <T> Choices<T> uniform(T... options) {
+        validateOptions(options);
         return new Choices<>(options.clone(), Distributions.uniformCumulativeWeights(options.length));
     }
 
-    public static <T> Choices<T> weighted(T[] options, float[] proportionalWeights) {
-        Objects.requireNonNull(options, "options");
-        Objects.requireNonNull(proportionalWeights, "proportionalWeights");
-        if (options.length == 0) {
-            throw new IllegalArgumentException("options must not be empty");
-        }
-        if (options.length != proportionalWeights.length) {
-            throw new IllegalArgumentException("options.length (" + options.length + ") != proportionalWeights.length ("
-                    + proportionalWeights.length + ")");
-        }
+    static <T> Choices<T> weighted(T[] options, float[] proportionalWeights) {
+        validateOptionsAndWeights(options, proportionalWeights, "proportionalWeights");
         return new Choices<>(options.clone(), Distributions.cumulativeWeights(proportionalWeights));
     }
 
-    public static <T> Choices<T> random(RandomSource rs, T[] options) {
+    static <T> Choices<T> random(RandomSource rs, T[] options) {
         Objects.requireNonNull(rs, "rs");
-        Objects.requireNonNull(options, "options");
-        if (options.length == 0) {
-            throw new IllegalArgumentException("options must not be empty");
-        }
+        validateOptions(options);
         return new Choices<>(options.clone(), Distributions.randomCumulativeWeights(rs, options.length));
     }
 
-    public static <T> Choices<T> random(RandomSource rs, T[] options, float[] bias) {
+    static <T> Choices<T> random(RandomSource rs, T[] options, float[] bias) {
         Objects.requireNonNull(rs, "rs");
-        Objects.requireNonNull(options, "options");
-        Objects.requireNonNull(bias, "bias");
-        if (options.length == 0) {
-            throw new IllegalArgumentException("options must not be empty");
-        }
-        if (options.length != bias.length) {
-            throw new IllegalArgumentException(
-                    "options.length (" + options.length + ") != bias.length (" + bias.length + ")");
-        }
+        validateOptionsAndWeights(options, bias, "bias");
         return new Choices<>(options.clone(), Distributions.randomCumulativeWeights(rs, bias));
+    }
+
+    static <T> Choices<T> zipf(T[] options, boolean reversed) {
+        validateOptions(options);
+        return new Choices<>(options.clone(), Distributions.zipfCumulativeWeights(options.length, reversed));
+    }
+
+    static <T> Choices<T> medianBiased(int median, T[] options) {
+        validateOptions(options);
+        return new Choices<>(options.clone(), Distributions.medianBiasedCumulativeWeights(options.length, median));
+    }
+
+    static <T> Choices<T> mixed(RandomSource rs, T[] options) {
+        Objects.requireNonNull(rs, "rs");
+        validateOptions(options);
+        return new Choices<>(options.clone(), Distributions.mixedCumulativeWeights(rs, options.length));
     }
 
     @Override
