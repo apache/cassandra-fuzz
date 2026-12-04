@@ -324,4 +324,28 @@ class FuzzUtilitiesTest {
                 .hasMessageContaining("Non-deterministic RNG divergence")
                 .hasMessageContaining("Expected stack:");
     }
+
+    @Test
+    void validatingRandomSourceAsJdkRandomCrossesValidationSeam() {
+        ByteArrayOutputStream buf = new ByteArrayOutputStream();
+        RandomSource rec = ValidatingRandomSource.recording(new DataOutputStream(buf), RandomSource.create(77L));
+        List<Integer> recList = new ArrayList<>(List.of(1, 2, 3, 4, 5));
+        java.util.Collections.shuffle(recList, rec.asJdkRandom());
+        double d1 = rec.asJdkRandom().nextDouble();
+
+        // Exact replay through asJdkRandom() succeeds and matches
+        RandomSource rep = ValidatingRandomSource.replaying(
+                new DataInputStream(new ByteArrayInputStream(buf.toByteArray())), RandomSource.create(77L));
+        List<Integer> repList = new ArrayList<>(List.of(1, 2, 3, 4, 5));
+        java.util.Collections.shuffle(repList, rep.asJdkRandom());
+        assertThat(repList).isEqualTo(recList);
+        assertThat(rep.asJdkRandom().nextDouble()).isEqualTo(d1);
+
+        // Divergent call through asJdkRandom() is detected instead of silently bypassed
+        RandomSource bad = ValidatingRandomSource.replaying(
+                new DataInputStream(new ByteArrayInputStream(buf.toByteArray())), RandomSource.create(77L));
+        assertThatThrownBy(() -> bad.asJdkRandom().nextLong())
+                .isInstanceOf(AssertionError.class)
+                .hasMessageContaining("Non-deterministic RNG divergence");
+    }
 }

@@ -34,14 +34,14 @@ import java.util.random.RandomGenerator;
  * non-determinism first diverged.
  */
 public abstract class ValidatingRandomSource implements RandomSource {
-    protected final RandomSource delegate;
-    protected final int streamId;
-    protected final AtomicInteger nextStreamId;
-    protected final boolean recordStackTrace;
-    protected long counter;
+    final RandomSource delegate;
+    final int streamId;
+    final AtomicInteger nextStreamId;
+    final boolean recordStackTrace;
+    long counter;
+    private final RandomGenerator jdkAdapter = new ValidatingJdkRandom();
 
-    protected ValidatingRandomSource(
-            RandomSource delegate, int streamId, AtomicInteger nextStreamId, boolean recordStackTrace) {
+    ValidatingRandomSource(RandomSource delegate, int streamId, AtomicInteger nextStreamId, boolean recordStackTrace) {
         this.delegate = Objects.requireNonNull(delegate, "delegate");
         this.streamId = streamId;
         this.nextStreamId = nextStreamId;
@@ -68,13 +68,13 @@ public abstract class ValidatingRandomSource implements RandomSource {
         return new Replaying(in, delegate, 0, new AtomicInteger(1), recordStackTrace);
     }
 
-    protected abstract void recordOrValidate(String op, String result);
+    abstract void recordOrValidate(String op, String result);
 
-    protected abstract ValidatingRandomSource wrapFork(RandomSource forked, int childStreamId);
+    abstract ValidatingRandomSource wrapFork(RandomSource forked, int childStreamId);
 
     @Override
     public RandomGenerator asJdkRandom() {
-        return delegate.asJdkRandom();
+        return jdkAdapter;
     }
 
     @Override
@@ -221,7 +221,7 @@ public abstract class ValidatingRandomSource implements RandomSource {
         }
 
         @Override
-        protected void recordOrValidate(String op, String result) {
+        void recordOrValidate(String op, String result) {
             synchronized (out) {
                 try {
                     out.writeInt(streamId);
@@ -238,7 +238,7 @@ public abstract class ValidatingRandomSource implements RandomSource {
         }
 
         @Override
-        protected ValidatingRandomSource wrapFork(RandomSource forked, int childStreamId) {
+        ValidatingRandomSource wrapFork(RandomSource forked, int childStreamId) {
             return new Recording(out, forked, childStreamId, nextStreamId, recordStackTrace);
         }
     }
@@ -257,7 +257,7 @@ public abstract class ValidatingRandomSource implements RandomSource {
         }
 
         @Override
-        protected void recordOrValidate(String op, String result) {
+        void recordOrValidate(String op, String result) {
             synchronized (in) {
                 try {
                     int expectedStreamId = in.readInt();
@@ -302,8 +302,90 @@ public abstract class ValidatingRandomSource implements RandomSource {
         }
 
         @Override
-        protected ValidatingRandomSource wrapFork(RandomSource forked, int childStreamId) {
+        ValidatingRandomSource wrapFork(RandomSource forked, int childStreamId) {
             return new Replaying(in, forked, childStreamId, nextStreamId, recordStackTrace);
+        }
+    }
+
+    private final class ValidatingJdkRandom implements RandomGenerator {
+        @Override
+        public void nextBytes(byte[] bytes) {
+            ValidatingRandomSource.this.nextBytes(bytes);
+        }
+
+        @Override
+        public boolean nextBoolean() {
+            return ValidatingRandomSource.this.nextBoolean();
+        }
+
+        @Override
+        public int nextInt() {
+            return ValidatingRandomSource.this.nextInt();
+        }
+
+        @Override
+        public int nextInt(int bound) {
+            return ValidatingRandomSource.this.nextInt(bound);
+        }
+
+        @Override
+        public int nextInt(int origin, int bound) {
+            return ValidatingRandomSource.this.nextInt(origin, bound);
+        }
+
+        @Override
+        public long nextLong() {
+            return ValidatingRandomSource.this.nextLong();
+        }
+
+        @Override
+        public long nextLong(long bound) {
+            return ValidatingRandomSource.this.nextLong(bound);
+        }
+
+        @Override
+        public long nextLong(long origin, long bound) {
+            return ValidatingRandomSource.this.nextLong(origin, bound);
+        }
+
+        @Override
+        public float nextFloat() {
+            return ValidatingRandomSource.this.nextFloat();
+        }
+
+        @Override
+        public float nextFloat(float bound) {
+            return ValidatingRandomSource.this.nextFloat(bound);
+        }
+
+        @Override
+        public float nextFloat(float origin, float bound) {
+            return ValidatingRandomSource.this.nextFloat(origin, bound);
+        }
+
+        @Override
+        public double nextDouble() {
+            return ValidatingRandomSource.this.nextDouble();
+        }
+
+        @Override
+        public double nextDouble(double bound) {
+            return ValidatingRandomSource.this.nextDouble(bound);
+        }
+
+        @Override
+        public double nextDouble(double origin, double bound) {
+            return ValidatingRandomSource.this.nextDouble(origin, bound);
+        }
+
+        @Override
+        public double nextGaussian() {
+            return ValidatingRandomSource.this.nextGaussian();
+        }
+
+        @Override
+        public double nextGaussian(double mean, double stddev) {
+            return ValidatingRandomSource.this.nextGaussian(mean, stddev);
         }
     }
 }
