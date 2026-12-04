@@ -30,7 +30,7 @@ test *args:
     ./gradlew test {{ args }}
 
 # Full verification: format + license check (RAT) + checkstyle + spotbugs + tests + coverage
-check *args:
+check *args: lint
     ./gradlew check {{ args }}
 
 # Format all source files and apply Apache license headers

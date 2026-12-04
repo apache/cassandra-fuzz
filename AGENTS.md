@@ -1,4 +1,4 @@
 - Compile to JDK 21 but run on JDK 25+
 - Public interfaces / methods must be source/binary compatible unless explicitly documented / annotated
 - New files do not need to write license as `just lint` will handle that
-- Before ending your turn if any file was created or modified run `just lint`
+- Before ending your turn if any file was created or modified run `just check`
