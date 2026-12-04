@@ -30,6 +30,7 @@ plugins {
     id("com.github.spotbugs") version "6.4.4"
     id("net.ltgt.errorprone") version "4.1.0"
     id("org.nosphere.apache.rat") version "0.8.1"
+    id("doc-snippets")
 }
 
 val fuzzGroup = providers.gradleProperty("fuzz_group").get()

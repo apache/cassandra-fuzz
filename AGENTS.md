@@ -2,3 +2,5 @@
 - Public interfaces / methods must be source/binary compatible unless explicitly documented / annotated
 - New files do not need to write license as `just lint` will handle that
 - Before ending your turn if any file was created or modified run `just check`
+- Any API changes to Gen must be ported to IntGen and LongGen; these APIs must stay in-sync
+- New APIs must add runnable JUnit example tests in `src/test/java/org/apache/cassandra/fuzz/examples/*Examples*.java` wrapped in `// @start region="<name>"` / `// @end` (do not use `.withExamples(...)`), and embed them in Javadoc with `{@snippet class="org.apache.cassandra.fuzz.examples.<Class>" region="<name>"}` (and in `README.md` with `<!-- snippet: <name> -->` / `<!-- end-snippet -->`, synced via `just lint` and verified by `just check`)

@@ -33,9 +33,9 @@ test *args:
 check *args: lint
     ./gradlew check {{ args }}
 
-# Format all source files and apply Apache license headers
+# Format all source files, apply Apache license headers, and sync doc snippets
 lint *args:
-    ./gradlew spotlessApply {{ args }}
+    ./gradlew spotlessApply syncDocs {{ args }}
 
 # Publish artifacts to local Maven repository (~/.m2/repository)
 install:
