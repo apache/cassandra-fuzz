@@ -21,7 +21,6 @@ package org.apache.cassandra.fuzz;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -69,7 +68,6 @@ public class Stateful {
             runExamples(rs -> checkExample(rs, commands));
         }
 
-        @SuppressWarnings({"rawtypes", "unchecked"})
         private <State, SystemUnderTest> void checkExample(RandomSource rs, Commands<State, SystemUnderTest> commands) {
             State state = null;
             List<String> history = new ArrayList<>(steps);
@@ -88,18 +86,11 @@ public class Stateful {
                             if (a == 41) throw new IllegalArgumentException("Unable to find next command");
                             cmd = cmdGen.next(rs);
                         }
-                        if (cmd instanceof MultistepCommand) {
-                            for (Command<State, SystemUnderTest, ?> sub :
-                                    ((MultistepCommand<State, SystemUnderTest>) cmd)) {
-                                Property.checkInterrupted();
-                                seenCommands++;
-                                history.add(sub.detailed(state));
-                                process(sub, state, sut, seenCommands, historyTiming);
-                            }
-                        } else {
+                        for (Command<State, SystemUnderTest, ?> step : cmd.steps()) {
+                            Property.checkInterrupted();
                             seenCommands++;
-                            history.add(cmd.detailed(state));
-                            process(cmd, state, sut, seenCommands, historyTiming);
+                            history.add(step.detailed(state));
+                            process(step, state, sut, seenCommands, historyTiming);
                         }
                     }
                     commands.destroySut(sut, null);
@@ -213,6 +204,15 @@ public class Stateful {
                     state, apply,
                     sut, run);
         }
+
+        /**
+         * Expands this command into the leaf steps to execute in order.
+         * Single-step commands return themselves; composite commands (such as {@link MultistepCommand})
+         * return their flattened leaf steps.
+         */
+        default List<Command<State, SystemUnderTest, ?>> steps() {
+            return List.of(this);
+        }
     }
 
     public static class ForwardingCommand<State, SystemUnderTest, Result>
@@ -255,6 +255,12 @@ public class Stateful {
 
         @Override
         public void process(State state, SystemUnderTest sut) throws Throwable {
+            Command<State, SystemUnderTest, Result> delegate = delegate();
+            List<Command<State, SystemUnderTest, ?>> steps = delegate.steps();
+            if (steps.size() != 1 || steps.get(0) != delegate) {
+                delegate.process(state, sut);
+                return;
+            }
             // don't call delegate here else the process function calls the delegate and not this class
             Command.super.process(state, sut);
         }
@@ -273,18 +279,17 @@ public class Stateful {
             this.logger = Objects.requireNonNull(logger, "logger");
         }
 
-        @SuppressWarnings("unchecked")
         public static <State, SystemUnderTest> Command<State, SystemUnderTest, ?> wrap(
                 Command<State, SystemUnderTest, ?> command, Consumer<String> logger) {
-            if (command instanceof MultistepCommand<?, ?>) {
-                MultistepCommand<State, SystemUnderTest> multistep = (MultistepCommand<State, SystemUnderTest>) command;
-                List<Command<State, SystemUnderTest, ?>> wrapped = new ArrayList<>();
-                for (Command<State, SystemUnderTest, ?> step : multistep) {
-                    wrapped.add(wrap(step, logger));
-                }
-                return multistep(wrapped);
+            List<Command<State, SystemUnderTest, ?>> steps = command.steps();
+            if (steps.size() == 1 && steps.get(0) == command) {
+                return new LoggingCommand<>(command, logger);
             }
-            return new LoggingCommand<>(command, logger);
+            List<Command<State, SystemUnderTest, ?>> wrapped = new ArrayList<>(steps.size());
+            for (Command<State, SystemUnderTest, ?> step : steps) {
+                wrapped.add(new LoggingCommand<>(step, logger));
+            }
+            return multistep(wrapped);
         }
 
         /**
@@ -321,26 +326,13 @@ public class Stateful {
         return multistep(Arrays.asList(cmds));
     }
 
-    @SuppressWarnings("unchecked")
     public static <State, SystemUnderTest> MultistepCommand<State, SystemUnderTest> multistep(
             List<Command<State, SystemUnderTest, ?>> cmds) {
         List<Command<State, SystemUnderTest, ?>> result = new ArrayList<>(cmds.size());
         for (Command<State, SystemUnderTest, ?> c : cmds) {
-            if (c instanceof MultistepCommand) result.addAll(flatten((MultistepCommand<State, SystemUnderTest>) c));
-            else result.add(c);
+            result.addAll(c.steps());
         }
         return result::iterator;
-    }
-
-    @SuppressWarnings("unchecked")
-    private static <State, SystemUnderTest> Collection<? extends Command<State, SystemUnderTest, ?>> flatten(
-            MultistepCommand<State, SystemUnderTest> mc) {
-        List<Command<State, SystemUnderTest, ?>> result = new ArrayList<>();
-        for (Command<State, SystemUnderTest, ?> c : mc) {
-            if (c instanceof MultistepCommand) result.addAll(flatten((MultistepCommand<State, SystemUnderTest>) c));
-            else result.add(c);
-        }
-        return result;
     }
 
     @SuppressWarnings("RedundantThrows")
@@ -373,12 +365,27 @@ public class Stateful {
 
         @Override
         default String detailed(State state) {
-            throw new UnsupportedOperationException();
+            List<String> parts = new ArrayList<>();
+            for (Command<State, SystemUnderTest, ?> cmd : steps()) {
+                parts.add(cmd.detailed(state));
+            }
+            return String.join("; ", parts);
         }
 
         @Override
         default void process(State state, SystemUnderTest sut) throws Throwable {
-            throw new UnsupportedOperationException();
+            for (Command<State, SystemUnderTest, ?> cmd : steps()) {
+                cmd.process(state, sut);
+            }
+        }
+
+        @Override
+        default List<Command<State, SystemUnderTest, ?>> steps() {
+            List<Command<State, SystemUnderTest, ?>> result = new ArrayList<>();
+            for (Command<State, SystemUnderTest, ?> cmd : this) {
+                result.addAll(cmd.steps());
+            }
+            return result;
         }
     }
 

@@ -378,4 +378,59 @@ class PropertyHarnessTest {
         assertThat(destroySutCount.get()).isEqualTo(2);
         assertThat(destroyStateCount.get()).isEqualTo(2);
     }
+
+    @Test
+    void multistepCommandExpandsUniformlyAcrossRunnersAndWrappers() throws Throwable {
+        List<String> executed = new ArrayList<>();
+        Stateful.Command<List<String>, Void, Void> step1 = new Stateful.SimpleCommand<>("step1", s -> s.add("step1"));
+        Stateful.Command<List<String>, Void, Void> step2 = new Stateful.SimpleCommand<>("step2", s -> s.add("step2"));
+        Stateful.Command<List<String>, Void, Void> step3 = new Stateful.SimpleCommand<>("step3", s -> s.add("step3"));
+
+        // Nested multistep flattens via Command.steps()
+        Stateful.MultistepCommand<List<String>, Void> nested =
+                Stateful.multistep(step1, Stateful.multistep(step2, step3));
+        assertThat(nested.steps()).containsExactly(step1, step2, step3);
+        assertThat(nested.detailed(executed)).isEqualTo("step1; step2; step3");
+
+        // Direct process() on MultistepCommand and ForwardingCommand works without UnsupportedOperationException
+        nested.process(executed, null);
+        assertThat(executed).containsExactly("step1", "step2", "step3");
+
+        List<String> forwarded = new ArrayList<>();
+        new Stateful.ForwardingCommand<>(nested).process(forwarded, null);
+        assertThat(forwarded).containsExactly("step1", "step2", "step3");
+
+        // Preconditions propagate Ignore from any inner step (including ignoreCommand)
+        Stateful.MultistepCommand<List<String>, Void> withIgnored = Stateful.multistep(step1, Stateful.ignoreCommand());
+        assertThat(withIgnored.checkPreconditions(executed)).isEqualTo(Stateful.PreCheckResult.Ignore);
+
+        // Stateful runner + LoggingCommand.factory expand and log each leaf step cleanly
+        List<String> logs = new ArrayList<>();
+        AtomicReference<List<String>> recordedHistory = new AtomicReference<>();
+        stateful()
+                .withOnlySeed(12L)
+                .withSteps(2)
+                .check(commands(() -> ignore -> new ArrayList<String>())
+                        .add((rs, state) -> Stateful.multistep(
+                                new Stateful.SimpleCommand<>("a", s -> s.add("a")),
+                                Stateful.multistep(
+                                        new Stateful.SimpleCommand<>("b", s -> s.add("b")),
+                                        new Stateful.SimpleCommand<>("c", s -> s.add("c")))))
+                        .commandsTransformer(Stateful.LoggingCommand.factory(logs::add))
+                        .onSuccess((state, sut, history) -> {
+                            assertThat(state).containsExactly("a", "b", "c", "a", "b", "c");
+                            recordedHistory.set(history);
+                        })
+                        .build());
+
+        assertThat(recordedHistory.get()).containsExactly("a", "b", "c", "a", "b", "c");
+        assertThat(logs.stream().filter(s -> s.startsWith("Starting command:")).toList())
+                .containsExactly(
+                        "Starting command: a",
+                        "Starting command: b",
+                        "Starting command: c",
+                        "Starting command: a",
+                        "Starting command: b",
+                        "Starting command: c");
+    }
 }
