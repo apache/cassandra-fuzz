@@ -1,0 +1,20 @@
+# Gradle
+.gradle/
+build/
+
+# Apache RAT local excludes
+.rat-excludes.txt
+
+# IntelliJ IDEA
+.idea/
+*.iml
+
+# Eclipse / VS Code / NeoVim
+.project
+.classpath
+.settings/
+bin/
+.factorypath
+
+# macOS
+.DS_Store
