@@ -113,7 +113,7 @@ public class Stateful {
             }
         }
 
-        private static void safeHandle(Throwable t, Property.FailingRunnable fn) {
+        private static void safeHandle(Throwable t, FailingRunnable fn) {
             try {
                 fn.run();
             } catch (Throwable t2) {
@@ -839,18 +839,6 @@ public class Stateful {
                     for (var fn : onFailures) fn.onFailure(state, sut, history, cause);
                 }
             };
-        }
-
-        public interface FailingConsumer<T> {
-            void accept(T value) throws Throwable;
-        }
-
-        public interface FailingRunnable {
-            void run() throws Throwable;
-        }
-
-        public interface FailingBiConsumer<A, B> {
-            void accept(A a, B b) throws Throwable;
         }
     }
 }

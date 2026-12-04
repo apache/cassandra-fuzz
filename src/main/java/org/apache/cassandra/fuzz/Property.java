@@ -258,10 +258,6 @@ public class Property {
         return sb.toString();
     }
 
-    public interface FailingConsumer<A> {
-        void accept(A value) throws Exception;
-    }
-
     public static class SingleBuilder<T> extends Common<SingleBuilder<T>> {
         private final Gen<T> gen;
 
@@ -280,10 +276,6 @@ public class Property {
                 }
             });
         }
-    }
-
-    public interface FailingBiConsumer<A, B> {
-        void accept(A a, B b) throws Exception;
     }
 
     public static class DoubleBuilder<A, B> extends Common<DoubleBuilder<A, B>> {
@@ -307,10 +299,6 @@ public class Property {
                 }
             });
         }
-    }
-
-    public interface FailingTriConsumer<A, B, C> {
-        void accept(A a, B b, C c) throws Exception;
     }
 
     public static class TrippleBuilder<A, B, C> extends Common<TrippleBuilder<A, B, C>> {
@@ -341,10 +329,6 @@ public class Property {
 
     static void checkInterrupted() throws InterruptedException {
         if (Thread.currentThread().isInterrupted()) throw new InterruptedException();
-    }
-
-    interface FailingRunnable {
-        void run() throws Throwable;
     }
 
     static void runBlocking(Duration timeout, String threadName, FailingRunnable fn)
