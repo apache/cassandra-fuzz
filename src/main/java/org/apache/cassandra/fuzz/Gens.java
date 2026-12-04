@@ -44,6 +44,7 @@ import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
 import java.util.function.Function;
+import java.util.function.IntPredicate;
 import java.util.function.Supplier;
 
 public class Gens {
@@ -1394,36 +1395,79 @@ public class Gens {
         }
     }
 
+    private static final int MAX_UNIQUE_ATTEMPTS = 10_000;
+
+    private enum Uniqueness {
+        NONE,
+        STRICT,
+        BEST_EFFORT
+    }
+
+    private static int fillUnique(int size, Uniqueness uniqueness, IntPredicate tryAddAt) {
+        boolean bestEffort = uniqueness == Uniqueness.BEST_EFFORT;
+        int collected = 0;
+        for (int i = 0; i < size; i++) {
+            boolean found = false;
+            for (int attempt = 0; attempt < MAX_UNIQUE_ATTEMPTS; attempt++) {
+                if (tryAddAt.test(collected)) {
+                    collected++;
+                    found = true;
+                    break;
+                }
+            }
+            if (!found) {
+                if (bestEffort) break;
+                throw new IllegalStateException(
+                        "Could not generate a unique value after " + MAX_UNIQUE_ATTEMPTS + " attempts");
+            }
+        }
+        return collected;
+    }
+
     public static class ListDSL<T> implements BaseSequenceDSL<ListDSL<T>, List<T>> {
         private final Gen<T> fn;
+        private final Uniqueness uniqueness;
 
         public ListDSL(Gen<T> fn) {
+            this(fn, Uniqueness.NONE);
+        }
+
+        private ListDSL(Gen<T> fn, Uniqueness uniqueness) {
             this.fn = Objects.requireNonNull(fn);
+            this.uniqueness = uniqueness;
         }
 
         @Override
         public ListDSL<T> unique() {
-            return new ListDSL<>(new GenReset<>(fn, false));
+            return new ListDSL<>(fn, Uniqueness.STRICT);
         }
 
+        @Override
         public ListDSL<T> uniqueBestEffort() {
-            return new ListDSL<>(new GenReset<>(fn, true));
+            return new ListDSL<>(fn, Uniqueness.BEST_EFFORT);
         }
 
         @Override
         public Gen<List<T>> ofSizeBetween(int minSize, int maxSize) {
             IntGen sizeGen = ints().between(minSize, maxSize);
+            if (uniqueness == Uniqueness.NONE) {
+                return r -> {
+                    int size = sizeGen.nextInt(r);
+                    List<T> list = new ArrayList<>(size);
+                    for (int i = 0; i < size; i++) list.add(fn.next(r));
+                    return list;
+                };
+            }
             return r -> {
-                Reset.tryReset(fn);
                 int size = sizeGen.nextInt(r);
                 List<T> list = new ArrayList<>(size);
-                for (int i = 0; i < size; i++) {
-                    try {
-                        list.add(fn.next(r));
-                    } catch (IgnoreGenResult e) {
-                        // ignore
-                    }
-                }
+                Set<T> seen = HashSet.newHashSet(size);
+                fillUnique(size, uniqueness, ignored -> {
+                    T value = fn.next(r);
+                    if (!seen.add(value)) return false;
+                    list.add(value);
+                    return true;
+                });
                 return list;
             };
         }
@@ -1432,80 +1476,150 @@ public class Gens {
     public static class ArrayDSL<T> implements BaseSequenceDSL<ArrayDSL<T>, T[]> {
         private final Class<T> type;
         private final Gen<T> fn;
+        private final Uniqueness uniqueness;
 
         public ArrayDSL(Class<T> type, Gen<T> fn) {
+            this(type, fn, Uniqueness.NONE);
+        }
+
+        private ArrayDSL(Class<T> type, Gen<T> fn, Uniqueness uniqueness) {
             this.type = Objects.requireNonNull(type);
             this.fn = Objects.requireNonNull(fn);
+            this.uniqueness = uniqueness;
         }
 
         @Override
         public ArrayDSL<T> unique() {
-            return new ArrayDSL<>(type, new GenReset<>(fn, false));
+            return new ArrayDSL<>(type, fn, Uniqueness.STRICT);
         }
 
+        @Override
         public ArrayDSL<T> uniqueBestEffort() {
-            return new ArrayDSL<>(type, new GenReset<>(fn, true));
+            return new ArrayDSL<>(type, fn, Uniqueness.BEST_EFFORT);
         }
 
         @Override
         public Gen<T[]> ofSizeBetween(int minSize, int maxSize) {
             IntGen sizeGen = ints().between(minSize, maxSize);
+            if (uniqueness == Uniqueness.NONE) {
+                return r -> {
+                    int size = sizeGen.nextInt(r);
+                    @SuppressWarnings("unchecked")
+                    T[] array = (T[]) Array.newInstance(type, size);
+                    for (int i = 0; i < size; i++) array[i] = fn.next(r);
+                    return array;
+                };
+            }
             return r -> {
-                Reset.tryReset(fn);
                 int size = sizeGen.nextInt(r);
-                //noinspection unchecked
                 @SuppressWarnings("unchecked")
-                T[] list = (T[]) Array.newInstance(type, size);
-                for (int i = 0; i < size; i++) list[i] = fn.next(r);
-                return list;
+                T[] array = (T[]) Array.newInstance(type, size);
+                Set<T> seen = HashSet.newHashSet(size);
+                int collected = fillUnique(size, uniqueness, idx -> {
+                    T value = fn.next(r);
+                    if (!seen.add(value)) return false;
+                    array[idx] = value;
+                    return true;
+                });
+                return collected == size ? array : Arrays.copyOf(array, collected);
             };
         }
     }
 
     public static class IntArrayDSL implements BaseSequenceDSL<IntArrayDSL, int[]> {
         private final IntGen fn;
+        private final Uniqueness uniqueness;
 
         public IntArrayDSL(IntGen fn) {
+            this(fn, Uniqueness.NONE);
+        }
+
+        private IntArrayDSL(IntGen fn, Uniqueness uniqueness) {
             this.fn = Objects.requireNonNull(fn);
+            this.uniqueness = uniqueness;
         }
 
         @Override
         public IntArrayDSL unique() {
-            return new IntArrayDSL(new IntGenReset(fn));
+            return new IntArrayDSL(fn, Uniqueness.STRICT);
+        }
+
+        @Override
+        public IntArrayDSL uniqueBestEffort() {
+            return new IntArrayDSL(fn, Uniqueness.BEST_EFFORT);
         }
 
         @Override
         public Gen<int[]> ofSizeBetween(int minSize, int maxSize) {
             IntGen sizeGen = ints().between(minSize, maxSize);
+            if (uniqueness == Uniqueness.NONE) {
+                return r -> {
+                    int size = sizeGen.nextInt(r);
+                    int[] array = new int[size];
+                    for (int i = 0; i < size; i++) array[i] = fn.nextInt(r);
+                    return array;
+                };
+            }
             return r -> {
                 int size = sizeGen.nextInt(r);
-                int[] list = new int[size];
-                for (int i = 0; i < size; i++) list[i] = fn.nextInt(r);
-                return list;
+                int[] array = new int[size];
+                Set<Integer> seen = HashSet.newHashSet(size);
+                int collected = fillUnique(size, uniqueness, idx -> {
+                    int value = fn.nextInt(r);
+                    if (!seen.add(value)) return false;
+                    array[idx] = value;
+                    return true;
+                });
+                return collected == size ? array : Arrays.copyOf(array, collected);
             };
         }
     }
 
     public static class LongArrayDSL implements BaseSequenceDSL<LongArrayDSL, long[]> {
         private final LongGen fn;
+        private final Uniqueness uniqueness;
 
         public LongArrayDSL(LongGen fn) {
+            this(fn, Uniqueness.NONE);
+        }
+
+        private LongArrayDSL(LongGen fn, Uniqueness uniqueness) {
             this.fn = Objects.requireNonNull(fn);
+            this.uniqueness = uniqueness;
         }
 
         @Override
         public LongArrayDSL unique() {
-            return new LongArrayDSL(new LongGenReset(fn));
+            return new LongArrayDSL(fn, Uniqueness.STRICT);
+        }
+
+        @Override
+        public LongArrayDSL uniqueBestEffort() {
+            return new LongArrayDSL(fn, Uniqueness.BEST_EFFORT);
         }
 
         @Override
         public Gen<long[]> ofSizeBetween(int minSize, int maxSize) {
             IntGen sizeGen = ints().between(minSize, maxSize);
+            if (uniqueness == Uniqueness.NONE) {
+                return r -> {
+                    int size = sizeGen.nextInt(r);
+                    long[] array = new long[size];
+                    for (int i = 0; i < size; i++) array[i] = fn.nextLong(r);
+                    return array;
+                };
+            }
             return r -> {
                 int size = sizeGen.nextInt(r);
-                long[] list = new long[size];
-                for (int i = 0; i < size; i++) list[i] = fn.nextLong(r);
-                return list;
+                long[] array = new long[size];
+                Set<Long> seen = HashSet.newHashSet(size);
+                int collected = fillUnique(size, uniqueness, idx -> {
+                    long value = fn.nextLong(r);
+                    if (!seen.add(value)) return false;
+                    array[idx] = value;
+                    return true;
+                });
+                return collected == size ? array : Arrays.copyOf(array, collected);
             };
         }
     }
@@ -1513,99 +1627,12 @@ public class Gens {
     public interface BaseSequenceDSL<A extends BaseSequenceDSL<A, B>, B> {
         A unique();
 
+        A uniqueBestEffort();
+
         Gen<B> ofSizeBetween(int min, int max);
 
         default Gen<B> ofSize(int size) {
             return ofSizeBetween(size, size);
-        }
-    }
-
-    protected interface Reset {
-        static void tryReset(Object o) {
-            if (o instanceof Reset) ((Reset) o).reset();
-        }
-
-        void reset();
-    }
-
-    private static final class IgnoreGenResult extends RuntimeException {
-        @SuppressWarnings("StaticAssignmentOfThrowable")
-        private static final IgnoreGenResult INSTANCE = new IgnoreGenResult();
-
-        private IgnoreGenResult() {
-            super(null, null, false, false);
-        }
-    }
-
-    private static class GenReset<T> implements Gen<T>, Reset {
-        private final Set<T> seen = new HashSet<>();
-        private final Gen<T> fn;
-        private final boolean bestEffort;
-
-        private GenReset(Gen<T> fn, boolean bestEffort) {
-            this.fn = fn;
-            this.bestEffort = bestEffort;
-        }
-
-        @Override
-        public T next(RandomSource random) {
-            if (!bestEffort) {
-                T value;
-                // 10k attempts
-                for (int i = 0; i < 10_000; i++) {
-                    if (seen.add((value = fn.next(random)))) return value;
-                }
-
-                throw new IllegalArgumentException("Could not generate a unique value after 10k attempts");
-            } else {
-                T value = null;
-                int i;
-                //noinspection StatementWithEmptyBody
-                for (i = 0; i < 42 && !seen.add((value = fn.next(random))); i++) {}
-                if (i == 42) throw IgnoreGenResult.INSTANCE;
-                return value;
-            }
-        }
-
-        @Override
-        public void reset() {
-            seen.clear();
-        }
-    }
-
-    private static class IntGenReset implements IntGen, Reset {
-        private final GenReset<Integer> base;
-
-        private IntGenReset(IntGen fn) {
-            this.base = new GenReset<>(fn.boxed(), false);
-        }
-
-        @Override
-        public int nextInt(RandomSource random) {
-            return base.next(random);
-        }
-
-        @Override
-        public void reset() {
-            base.reset();
-        }
-    }
-
-    private static class LongGenReset implements LongGen, Reset {
-        private final GenReset<Long> base;
-
-        private LongGenReset(LongGen fn) {
-            this.base = new GenReset<>(fn.boxed(), false);
-        }
-
-        @Override
-        public long nextLong(RandomSource random) {
-            return base.next(random);
-        }
-
-        @Override
-        public void reset() {
-            base.reset();
         }
     }
 }

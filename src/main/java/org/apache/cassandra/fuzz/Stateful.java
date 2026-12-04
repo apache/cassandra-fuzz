@@ -721,10 +721,12 @@ public class Stateful {
 
         public Commands<State, SystemUnderTest> build() {
             Gen<Setup<State, SystemUnderTest>> commandsGen;
+            Runnable resetCommandsGen;
             if (unknownWeights == null && conditionalCommands == null && conditionalCommandsKnownWeights == null) {
                 commandsGen = Gens.pick(new LinkedHashMap<>(knownWeights));
+                resetCommandsGen = () -> {};
             } else {
-                class DynamicWeightsGen implements Gen<Setup<State, SystemUnderTest>>, Gens.Reset {
+                class DynamicWeightsGen implements Gen<Setup<State, SystemUnderTest>>, Runnable {
                     LinkedHashMap<Setup<State, SystemUnderTest>, Integer> weights;
                     LinkedHashMap<Setup<State, SystemUnderTest>, Integer> conditionalWeights;
                     Gen<Setup<State, SystemUnderTest>> nonConditional;
@@ -779,13 +781,15 @@ public class Stateful {
                     }
 
                     @Override
-                    public void reset() {
+                    public void run() {
                         weights = null;
                         nonConditional = null;
                         conditionalWeights = null;
                     }
                 }
-                commandsGen = new DynamicWeightsGen();
+                DynamicWeightsGen dynamic = new DynamicWeightsGen();
+                commandsGen = dynamic;
+                resetCommandsGen = dynamic;
             }
             return new Commands<>() {
                 @Override
@@ -808,7 +812,7 @@ public class Stateful {
 
                 @Override
                 public void destroyState(State state, Throwable cause) throws Throwable {
-                    Gens.Reset.tryReset(commandsGen);
+                    resetCommandsGen.run();
                     if (destroyState != null) destroyState.accept(state, cause);
                 }
 
