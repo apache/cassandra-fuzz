@@ -23,11 +23,10 @@ import java.util.function.IntPredicate;
 import java.util.function.IntSupplier;
 import java.util.function.IntToLongFunction;
 import java.util.function.IntUnaryOperator;
-import java.util.random.RandomGenerator;
 import java.util.stream.IntStream;
 
 /**
- * A primitive {@code int} generator interface that produces values using a {@link RandomGenerator}
+ * A primitive {@code int} generator interface that produces values using a {@link RandomSource}
  * without boxing overhead. Mirrors the {@link Gen} API and can be converted to {@code Gen<Integer>}
  * via {@link #boxed()}.
  */
@@ -41,7 +40,7 @@ public interface IntGen {
         return fn;
     }
 
-    int nextInt(RandomGenerator random);
+    int nextInt(RandomSource random);
 
     default Gen<Integer> boxed() {
         return this::nextInt;
@@ -127,26 +126,26 @@ public interface IntGen {
         };
     }
 
-    default IntSupplier asSupplier(RandomGenerator rs) {
+    default IntSupplier asSupplier(RandomSource rs) {
         return () -> nextInt(rs);
     }
 
-    default IntStream asStream(RandomGenerator rs) {
+    default IntStream asStream(RandomSource rs) {
         return IntStream.generate(() -> nextInt(rs));
     }
 
     @FunctionalInterface
     interface Int2IntMapFunction {
-        int applyAsInt(RandomGenerator rs, int value);
+        int applyAsInt(RandomSource rs, int value);
     }
 
     @FunctionalInterface
     interface Int2LongMapFunction {
-        long applyAsLong(RandomGenerator rs, int value);
+        long applyAsLong(RandomSource rs, int value);
     }
 
     @FunctionalInterface
     interface Int2ObjMapFunction<B> {
-        B apply(RandomGenerator rs, int value);
+        B apply(RandomSource rs, int value);
     }
 }

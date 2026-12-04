@@ -18,7 +18,6 @@
 
 package org.apache.cassandra.fuzz;
 
-import edu.umd.cs.findbugs.annotations.Nullable;
 import java.time.Duration;
 import java.util.Arrays;
 import java.util.Collection;
@@ -33,12 +32,11 @@ public class Property {
     public abstract static class Common<T extends Common<T>> {
         private static final StackTraceElement[] STACK_TRACE = new StackTraceElement[0];
 
-        protected long seed = RandomGenerators.nextSeed();
+        protected long seed = RandomSource.nextSeed();
         protected int examples = 1000;
 
         protected boolean pure = true;
 
-        @Nullable
         protected Duration timeout = null;
 
         protected Common() {}
@@ -98,7 +96,7 @@ public class Property {
     }
 
     public static class ForBuilder extends Common<ForBuilder> {
-        public void check(FailingConsumer<RandomGeneratorPlus> fn) {
+        public void check(FailingConsumer<RandomSource> fn) {
             forAll(Gens.random()).check(fn);
         }
 
@@ -197,7 +195,7 @@ public class Property {
         }
 
         private void checkInternal(FailingConsumer<T> fn) {
-            RandomGeneratorPlus random = RandomGenerators.create(seed);
+            RandomSource random = RandomSource.create(seed);
             for (int i = 0; i < examples; i++) {
                 T value = null;
                 try {
@@ -208,7 +206,7 @@ public class Property {
                 }
                 if (pure) {
                     seed = random.nextLong();
-                    random = RandomGenerators.create(seed);
+                    random = RandomSource.create(seed);
                 }
             }
         }
@@ -237,7 +235,7 @@ public class Property {
         }
 
         private void checkInternal(FailingBiConsumer<A, B> fn) {
-            RandomGeneratorPlus random = RandomGenerators.create(seed);
+            RandomSource random = RandomSource.create(seed);
             for (int i = 0; i < examples; i++) {
                 A a = null;
                 B b = null;
@@ -249,7 +247,7 @@ public class Property {
                 }
                 if (pure) {
                     seed = random.nextLong();
-                    random = RandomGenerators.create(seed);
+                    random = RandomSource.create(seed);
                 }
             }
         }
@@ -280,7 +278,7 @@ public class Property {
         }
 
         private void checkInternal(FailingTriConsumer<A, B, C> fn) {
-            RandomGeneratorPlus random = RandomGenerators.create(seed);
+            RandomSource random = RandomSource.create(seed);
             for (int i = 0; i < examples; i++) {
                 A a = null;
                 B b = null;
@@ -293,7 +291,7 @@ public class Property {
                 }
                 if (pure) {
                     seed = random.nextLong();
-                    random = RandomGenerators.create(seed);
+                    random = RandomSource.create(seed);
                 }
             }
         }
@@ -348,7 +346,7 @@ public class Property {
     /**
      * QuickCheck style testing framework for property based testing.
      * <p>
-     * Simple property test using {@link RandomGeneratorPlus}:
+     * Simple property test using {@link RandomSource}:
      * {@snippet class="org.apache.cassandra.fuzz.examples.PropertyExamplesTest" region="property-random"}
      * <p>
      * Property tests with generators:

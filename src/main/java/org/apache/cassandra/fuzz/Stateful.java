@@ -18,7 +18,6 @@
 
 package org.apache.cassandra.fuzz;
 
-import edu.umd.cs.findbugs.annotations.Nullable;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -34,7 +33,6 @@ import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
-import java.util.random.RandomGenerator;
 
 public class Stateful {
     /**
@@ -50,7 +48,6 @@ public class Stateful {
     public static class StatefulBuilder extends Property.Common<StatefulBuilder> {
         protected int steps = 1000;
 
-        @Nullable
         protected Duration stepTimeout = null;
 
         public StatefulBuilder() {
@@ -69,7 +66,7 @@ public class Stateful {
 
         @SuppressWarnings({"rawtypes", "unchecked"})
         public <State, SystemUnderTest> void check(Commands<State, SystemUnderTest> commands) {
-            RandomGeneratorPlus rs = RandomGenerators.create(seed);
+            RandomSource rs = RandomSource.create(seed);
             for (int i = 0; i < examples; i++) {
                 State state = null;
                 List<String> history = new ArrayList<>(steps);
@@ -123,7 +120,7 @@ public class Stateful {
                 }
                 if (pure) {
                     seed = rs.nextLong();
-                    rs = RandomGenerators.create(seed);
+                    rs = RandomSource.create(seed);
                 }
             }
         }
@@ -136,7 +133,7 @@ public class Stateful {
             }
         }
 
-        private static List<String> maybeRewriteHistory(List<String> history, @Nullable List<Long> historyTiming) {
+        private static List<String> maybeRewriteHistory(List<String> history, List<Long> historyTiming) {
             if (historyTiming == null) return history;
             List<String> newHistory = new ArrayList<>(history.size());
             for (int i = 0; i < history.size(); i++) {
@@ -148,11 +145,7 @@ public class Stateful {
         }
 
         private <State, SystemUnderTest> void process(
-                Command<State, SystemUnderTest, ?> cmd,
-                State state,
-                SystemUnderTest sut,
-                int id,
-                @Nullable List<Long> stepTiming)
+                Command<State, SystemUnderTest, ?> cmd, State state, SystemUnderTest sut, int id, List<Long> stepTiming)
                 throws Throwable {
             if (stepTimeout == null) {
                 cmd.process(state, sut);
@@ -435,9 +428,9 @@ public class Stateful {
         default void onFailure(State state, SystemUnderTest sut, List<String> history, Throwable cause)
                 throws Throwable {}
 
-        default void destroyState(State state, @Nullable Throwable cause) throws Throwable {}
+        default void destroyState(State state, Throwable cause) throws Throwable {}
 
-        default void destroySut(SystemUnderTest sut, @Nullable Throwable cause) throws Throwable {}
+        default void destroySut(SystemUnderTest sut, Throwable cause) throws Throwable {}
 
         Gen<Command<State, SystemUnderTest, ?>> commands(State state) throws Throwable;
     }
@@ -467,35 +460,28 @@ public class Stateful {
 
     public static class CommandsBuilder<State, SystemUnderTest> {
         public interface Setup<State, SystemUnderTest> {
-            Command<State, SystemUnderTest, ?> setup(RandomGeneratorPlus rs, State state);
+            Command<State, SystemUnderTest, ?> setup(RandomSource rs, State state);
         }
 
         private final Supplier<Gen<State>> stateGen;
         private final Function<State, SystemUnderTest> sutFactory;
         private final Map<Setup<State, SystemUnderTest>, Integer> knownWeights = new LinkedHashMap<>();
 
-        @Nullable
         private Set<Setup<State, SystemUnderTest>> unknownWeights = null;
 
-        @Nullable
         private Map<Predicate<State>, List<Setup<State, SystemUnderTest>>> conditionalCommands = null;
 
-        @Nullable
         private Map<Predicate<State>, List<Pair<Setup<State, SystemUnderTest>, Integer>>>
                 conditionalCommandsKnownWeights = null;
 
         private IntGen unknownWeightGen = Gens.ints().between(1, 10);
 
-        @Nullable
         private FailingConsumer<State> preCommands = null;
 
-        @Nullable
         private FailingBiConsumer<State, Throwable> destroyState = null;
 
-        @Nullable
         private FailingBiConsumer<SystemUnderTest, Throwable> destroySut = null;
 
-        @Nullable
         private BiFunction<State, Gen<Command<State, SystemUnderTest, ?>>, Gen<Command<State, SystemUnderTest, ?>>>
                 commandsTransformer = null;
 
@@ -694,7 +680,7 @@ public class Stateful {
                     Gen<Setup<State, SystemUnderTest>> nonConditional;
 
                     @Override
-                    public Setup<State, SystemUnderTest> next(RandomGenerator rs) {
+                    public Setup<State, SystemUnderTest> next(RandomSource rs) {
                         if (weights == null) {
                             // create random weights
                             weights = new LinkedHashMap<>(knownWeights);
@@ -766,18 +752,18 @@ public class Stateful {
                 public Gen<Command<State, SystemUnderTest, ?>> commands(State state) throws Throwable {
                     if (preCommands != null) preCommands.accept(state);
                     Gen<Command<State, SystemUnderTest, ?>> map =
-                            commandsGen.map((rs, setup) -> setup.setup(RandomGenerators.wrap(rs), state));
+                            commandsGen.map((rs, setup) -> setup.setup(rs, state));
                     return commandsTransformer == null ? map : commandsTransformer.apply(state, map);
                 }
 
                 @Override
-                public void destroyState(State state, @Nullable Throwable cause) throws Throwable {
+                public void destroyState(State state, Throwable cause) throws Throwable {
                     Gens.Reset.tryReset(commandsGen);
                     if (destroyState != null) destroyState.accept(state, cause);
                 }
 
                 @Override
-                public void destroySut(SystemUnderTest sut, @Nullable Throwable cause) throws Throwable {
+                public void destroySut(SystemUnderTest sut, Throwable cause) throws Throwable {
                     if (destroySut != null) destroySut.accept(sut, cause);
                 }
 

@@ -110,7 +110,7 @@ class StatefulExamplesTest {
         IntGen valGen = Gens.ints().between(0, 100);
 
         stateful()
-                .check(commands(() -> r -> new Model(), model -> new InMemoryStore())
+                .check(commands(() -> rs -> new Model(), model -> new InMemoryStore())
                         .add(3, (rs, model) -> {
                             String key = keyGen.next(rs);
                             int value = valGen.nextInt(rs);

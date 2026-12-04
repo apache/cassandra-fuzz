@@ -40,7 +40,6 @@ import java.util.SortedSet;
 import java.util.function.BooleanSupplier;
 import java.util.function.Function;
 import java.util.function.Supplier;
-import java.util.random.RandomGenerator;
 import java.util.stream.IntStream;
 import java.util.stream.LongStream;
 import java.util.stream.Stream;
@@ -61,7 +60,7 @@ public class Gens {
     }
 
     /**
-     * Creates a generator that randomly selects one of the provided generators on each execution, then calls {@link Gen#next(RandomGenerator)} on that chosen generator.
+     * Creates a generator that randomly selects one of the provided generators on each execution, then calls {@link Gen#next(RandomSource)} on that chosen generator.
      * <p>
      * This method distributes the selection with equal probability. For weighted selection,
      * see {@link #oneOf(Map)}.
@@ -84,7 +83,7 @@ public class Gens {
     }
 
     /**
-     * Creates a generator that randomly selects one of the provided generators from a list on each execution, then calls {@link Gen#next(RandomGenerator)} on that chosen generator.
+     * Creates a generator that randomly selects one of the provided generators from a list on each execution, then calls {@link Gen#next(RandomSource)} on that chosen generator.
      * <p>
      * This method distributes the selection with equal probability. For weighted selection,
      * see {@link #oneOf(Map)}.
@@ -102,11 +101,11 @@ public class Gens {
             case 1:
                 return (Gen<T>) gens.get(0);
         }
-        return rs -> RandomGenerators.pick(rs, gens).next(rs);
+        return rs -> rs.pick(gens).next(rs);
     }
 
     /**
-     * Creates a generator that randomly selects one of the provided generators based on weight, then calls {@link Gen#next(RandomGenerator)} on that chosen generator.
+     * Creates a generator that randomly selects one of the provided generators based on weight, then calls {@link Gen#next(RandomSource)} on that chosen generator.
      * <p>
      * Each generator is selected with a probability proportional to its associated weight.
      * Higher weights increase the likelihood of selection.
@@ -487,33 +486,33 @@ public class Gens {
 
     public static Gen<IntGen> randomWeights(int[] array) {
         return rs -> {
-            float[] weights = RandomGenerators.randomWeights(rs, array.length);
+            float[] weights = rs.randomWeights(array.length);
             return r -> array[index(r, weights)];
         };
     }
 
     public static Gen<LongGen> randomWeights(long[] array) {
         return rs -> {
-            float[] weights = RandomGenerators.randomWeights(rs, array.length);
+            float[] weights = rs.randomWeights(array.length);
             return r -> array[index(r, weights)];
         };
     }
 
     public static <T> Gen<Gen<T>> randomWeights(T[] array) {
         return rs -> {
-            float[] weights = RandomGenerators.randomWeights(rs, array.length);
+            float[] weights = rs.randomWeights(array.length);
             return r -> array[index(r, weights)];
         };
     }
 
     public static <T> Gen<Gen<T>> randomWeights(List<T> array) {
         return rs -> {
-            float[] weights = RandomGenerators.randomWeights(rs, array.size());
+            float[] weights = rs.randomWeights(array.size());
             return r -> array.get(index(r, weights));
         };
     }
 
-    private static int index(RandomGenerator rs, float[] weights) {
+    private static int index(RandomSource rs, float[] weights) {
         int i = Arrays.binarySearch(weights, rs.nextFloat());
         if (i < 0) i = -1 - i;
         return i;
@@ -576,7 +575,7 @@ public class Gens {
                         int start = bucket[idx];
                         int end = idx == bucket.length - 1 ? maxExclusive : bucket[idx + 1];
                         int median = medians[idx];
-                        return RandomGenerators.nextBiasedInt(r, start, median, end);
+                        return r.nextBiasedInt(start, median, end);
                     };
                 }
                 default:
@@ -625,7 +624,7 @@ public class Gens {
                     return r -> r.nextInt(minInclusive, maxExclusive);
                 case 1: // median biased
                     int median = rs.nextInt(minInclusive, maxExclusive);
-                    return r -> RandomGenerators.nextBiasedInt(r, minInclusive, median, maxExclusive);
+                    return r -> r.nextBiasedInt(minInclusive, median, maxExclusive);
                 case 2: // zipf
                     if (indexes == null) return Gens.pickZipf(rs.nextBoolean() ? reverseAndCopy(array) : array);
                     return Gens.pickZipf(rs.nextBoolean() ? reverseAndCopy(indexes) : indexes)
@@ -698,7 +697,7 @@ public class Gens {
                     return r -> r.nextLong(minInclusive, maxExclusive);
                 case 1: // median biased
                     long median = rs.nextLong(minInclusive, maxExclusive);
-                    return r -> RandomGenerators.nextBiasedLong(r, minInclusive, median, maxExclusive);
+                    return r -> r.nextBiasedLong(minInclusive, median, maxExclusive);
                 case 2: // zipf
                     if (indexes == null) return Gens.pickZipf(rs.nextBoolean() ? reverseAndCopy(array) : array);
                     return Gens.pickZipf(rs.nextBoolean() ? reverseAndCopy(indexes) : indexes)
@@ -782,7 +781,7 @@ public class Gens {
                     return r -> list.get(rs.nextInt(0, list.size()));
                 case 1: // median biased
                     int median = rs.nextInt(0, list.size());
-                    return r -> list.get(RandomGenerators.nextBiasedInt(r, 0, median, list.size()));
+                    return r -> list.get(r.nextBiasedInt(0, median, list.size()));
                 case 2: // zipf
                     List<T> array = list;
                     if (rs.nextBoolean()) {
@@ -823,7 +822,7 @@ public class Gens {
                     return r -> list[rs.nextInt(0, list.length)];
                 case 1: // median biased
                     int median = rs.nextInt(0, list.length);
-                    return r -> list[RandomGenerators.nextBiasedInt(r, 0, median, list.length)];
+                    return r -> list[r.nextBiasedInt(0, median, list.length)];
                 case 2: // zipf
                     int[] array = rs.nextBoolean() ? reverseAndCopy(list) : list;
                     return pickZipf(array);
@@ -859,8 +858,8 @@ public class Gens {
         };
     }
 
-    public static Gen<RandomGeneratorPlus> random() {
-        return RandomGenerators::wrap;
+    public static Gen<RandomSource> random() {
+        return r -> r;
     }
 
     public static BooleanDSL bools() {
@@ -899,13 +898,13 @@ public class Gens {
         return new StringDSL();
     }
 
-    public static BooleanSupplier supplier(Gen<Boolean> gen, RandomGenerator rs) {
+    public static BooleanSupplier supplier(Gen<Boolean> gen, RandomSource rs) {
         return () -> gen.next(rs);
     }
 
     public static class BooleanDSL {
         public Gen<Boolean> all() {
-            return RandomGenerator::nextBoolean;
+            return RandomSource::nextBoolean;
         }
 
         /**
@@ -934,7 +933,7 @@ public class Gens {
                 private long falseCount = 0, trueCount = 0;
 
                 @Override
-                public Boolean next(RandomGenerator rs) {
+                public Boolean next(RandomSource rs) {
                     if (run != -1) {
                         run--;
                         trueCount++;
@@ -951,7 +950,7 @@ public class Gens {
                         falseCount++;
                         return false;
                     }
-                    if (RandomGenerators.decide(rs, ratio)) {
+                    if (rs.decide(ratio)) {
                         run = rs.nextInt(maxRuns);
                         run--;
                         trueCount++;
@@ -968,10 +967,10 @@ public class Gens {
                 int selection = rs.nextInt(0, 4);
                 switch (selection) {
                     case 0: // uniform 50/50
-                        return RandomGenerator::nextBoolean;
+                        return RandomSource::nextBoolean;
                     case 1: // variable frequency
                         var freq = rs.nextFloat();
-                        return r -> RandomGenerators.decide(r, freq);
+                        return r -> r.decide(freq);
                     case 2: // fixed result
                         boolean result = rs.nextBoolean();
                         return ignore -> result;
@@ -990,7 +989,7 @@ public class Gens {
         }
 
         public IntGen all() {
-            return RandomGenerator::nextInt;
+            return RandomSource::nextInt;
         }
 
         public IntGen between(int min, int max) {
@@ -1023,7 +1022,7 @@ public class Gens {
         }
 
         public LongGen all() {
-            return RandomGenerator::nextLong;
+            return RandomSource::nextLong;
         }
 
         public LongGen between(long min, long max) {
@@ -1284,7 +1283,7 @@ public class Gens {
         }
 
         @Override
-        public T next(RandomGenerator random) {
+        public T next(RandomSource random) {
             if (!bestEffort) {
                 T value;
                 // 10k attempts
@@ -1317,7 +1316,7 @@ public class Gens {
         }
 
         @Override
-        public int nextInt(RandomGenerator random) {
+        public int nextInt(RandomSource random) {
             return base.next(random);
         }
 
@@ -1335,7 +1334,7 @@ public class Gens {
         }
 
         @Override
-        public long nextLong(RandomGenerator random) {
+        public long nextLong(RandomSource random) {
             return base.next(random);
         }
 

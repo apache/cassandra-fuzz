@@ -24,11 +24,10 @@ import java.util.function.Predicate;
 import java.util.function.Supplier;
 import java.util.function.ToIntFunction;
 import java.util.function.ToLongFunction;
-import java.util.random.RandomGenerator;
 import java.util.stream.Stream;
 
 /**
- * A generator (gen for short) interface that produces values using a {@link RandomGenerator}.
+ * A generator (gen for short) interface that produces values using a {@link RandomSource}.
  * <p>
  * This interface provides a way to generate random values of type {@code A} and transform them
  * using various functional operators like {@link #map(Function)}, {@link #filter(Predicate)}, and {@link #flatMap(Function)}.
@@ -48,7 +47,7 @@ public interface Gen<A> {
     }
 
     /**
-     * Core method of the {@link Gen} interface that produces a value of type {@code A} using the provided {@link RandomGenerator}.
+     * Core method of the {@link Gen} interface that produces a value of type {@code A} using the provided {@link RandomSource}.
      * <p>
      * The semantics of this method are implementation-specific. Some important considerations:
      * <ul>
@@ -63,13 +62,13 @@ public interface Gen<A> {
      * @param random The random source to use for generating values
      * @return A generated value of type {@code A}
      */
-    A next(RandomGenerator random);
+    A next(RandomSource random);
 
     default <B> Gen<B> map(Function<? super A, ? extends B> fn) {
         return r -> fn.apply(this.next(r));
     }
 
-    default <B> Gen<B> map(BiFunction<RandomGenerator, ? super A, ? extends B> fn) {
+    default <B> Gen<B> map(BiFunction<RandomSource, ? super A, ? extends B> fn) {
         return r -> fn.apply(r, this.next(r));
     }
 
@@ -85,7 +84,7 @@ public interface Gen<A> {
         return rs -> mapper.apply(this.next(rs)).next(rs);
     }
 
-    default <B> Gen<B> flatMap(BiFunction<RandomGenerator, ? super A, Gen<? extends B>> mapper) {
+    default <B> Gen<B> flatMap(BiFunction<RandomSource, ? super A, Gen<? extends B>> mapper) {
         return rs -> mapper.apply(rs, this.next(rs)).next(rs);
     }
 
@@ -138,11 +137,11 @@ public interface Gen<A> {
         };
     }
 
-    default Supplier<A> asSupplier(RandomGenerator rs) {
+    default Supplier<A> asSupplier(RandomSource rs) {
         return () -> next(rs);
     }
 
-    default Stream<A> asStream(RandomGenerator rs) {
+    default Stream<A> asStream(RandomSource rs) {
         return Stream.generate(() -> next(rs));
     }
 }

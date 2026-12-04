@@ -23,11 +23,10 @@ import java.util.function.LongPredicate;
 import java.util.function.LongSupplier;
 import java.util.function.LongToIntFunction;
 import java.util.function.LongUnaryOperator;
-import java.util.random.RandomGenerator;
 import java.util.stream.LongStream;
 
 /**
- * A primitive {@code long} generator interface that produces values using a {@link RandomGenerator}
+ * A primitive {@code long} generator interface that produces values using a {@link RandomSource}
  * without boxing overhead. Mirrors the {@link Gen} API and can be converted to {@code Gen<Long>}
  * via {@link #boxed()}.
  */
@@ -41,7 +40,7 @@ public interface LongGen {
         return fn;
     }
 
-    long nextLong(RandomGenerator random);
+    long nextLong(RandomSource random);
 
     default Gen<Long> boxed() {
         return this::nextLong;
@@ -127,26 +126,26 @@ public interface LongGen {
         };
     }
 
-    default LongSupplier asSupplier(RandomGenerator rs) {
+    default LongSupplier asSupplier(RandomSource rs) {
         return () -> nextLong(rs);
     }
 
-    default LongStream asStream(RandomGenerator rs) {
+    default LongStream asStream(RandomSource rs) {
         return LongStream.generate(() -> nextLong(rs));
     }
 
     @FunctionalInterface
     interface Long2LongMapFunction {
-        long applyAsLong(RandomGenerator rs, long value);
+        long applyAsLong(RandomSource rs, long value);
     }
 
     @FunctionalInterface
     interface Long2IntMapFunction {
-        int applyAsInt(RandomGenerator rs, long value);
+        int applyAsInt(RandomSource rs, long value);
     }
 
     @FunctionalInterface
     interface Long2ObjMapFunction<B> {
-        B apply(RandomGenerator rs, long value);
+        B apply(RandomSource rs, long value);
     }
 }

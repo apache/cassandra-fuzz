@@ -25,8 +25,7 @@ import org.apache.cassandra.fuzz.Gen;
 import org.apache.cassandra.fuzz.Gens;
 import org.apache.cassandra.fuzz.IntGen;
 import org.apache.cassandra.fuzz.LongGen;
-import org.apache.cassandra.fuzz.RandomGeneratorPlus;
-import org.apache.cassandra.fuzz.RandomGenerators;
+import org.apache.cassandra.fuzz.RandomSource;
 import org.junit.jupiter.api.Test;
 
 class GenExamplesTest {
@@ -41,7 +40,7 @@ class GenExamplesTest {
 
     @Test
     void composeGenerators() {
-        RandomGeneratorPlus rs = RandomGenerators.create(42L);
+        RandomSource rs = RandomSource.create(42L);
         // @start region="gen-compose"
         // Primitive IntGen / LongGen avoid boxing; call boxed() when a Gen<Integer> is needed
         IntGen ageGen = Gens.ints().between(18, 100);
@@ -65,7 +64,7 @@ class GenExamplesTest {
 
     @Test
     void weightedAndMetaRandomness() {
-        RandomGeneratorPlus rs = RandomGenerators.create(7L);
+        RandomSource rs = RandomSource.create(7L);
         // @start region="gen-weighted-and-meta"
         // Weighted selection across generators
         Gen<String> roleGen = Gens.<String>oneOf()

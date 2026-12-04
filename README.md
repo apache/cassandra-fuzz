@@ -6,7 +6,7 @@ All code examples below are extracted directly from runnable JUnit tests under `
 
 ## Generators (`Gen`, `IntGen`, `LongGen`, `Gens`)
 
-`Gen<T>` generates values from a `java.util.random.RandomGenerator`. `IntGen` and `LongGen` mirror the `Gen` API for primitives without boxing, and expose `.boxed()` to convert to `Gen<Integer>` / `Gen<Long>`.
+`Gen<T>` generates values from a `RandomSource`. `IntGen` and `LongGen` mirror the `Gen` API for primitives without boxing, and expose `.boxed()` to convert to `Gen<Integer>` / `Gen<Long>`.
 
 ### Composing Generators
 
@@ -48,21 +48,26 @@ Gen<List<Level>> teamGen = Gens.lists(levelGen).ofSizeBetween(1, 5);
 
 ## Stateless Property Testing (`Property.qt()`)
 
-`Property.qt()` runs randomized property tests with a reproducible seed and passes a `RandomGeneratorPlus` (extending `RandomGenerator` with helpers like `fork()`, `decide(...)`, and `pick(...)`).
+`Property.qt()` runs randomized property tests with a reproducible seed and passes a `RandomSource` (with helpers like `fork()`, `decide(...)`, `pick(...)`, and `asJdkRandom()` for `java.util.random.RandomGenerator` interop).
 
-### Using `RandomGeneratorPlus` Directly
+### Using `RandomSource` Directly
 
 <!-- snippet: property-random -->
 ```java
 qt().check(rs -> {
     int value = rs.nextInt(1, 100);
-    RandomGeneratorPlus child = rs.fork();
+    RandomSource child = rs.fork();
     boolean coin = child.decide(0.5);
     String chosen = rs.pick("a", "b", "c");
+
+    // Interop with JDK APIs expecting java.util.random.RandomGenerator
+    List<String> items = new ArrayList<>(List.of("x", "y", "z"));
+    Collections.shuffle(items, rs.asJdkRandom());
 
     assertThat(value).isBetween(1, 99);
     assertThat(chosen).isIn("a", "b", "c");
     assertThat(coin).isIn(true, false);
+    assertThat(items).containsExactlyInAnyOrder("x", "y", "z");
 });
 ```
 <!-- end-snippet -->
@@ -179,7 +184,7 @@ Gen<String> keyGen = Gens.pick("k1", "k2", "k3", "k4");
 IntGen valGen = Gens.ints().between(0, 100);
 
 stateful()
-        .check(commands(() -> r -> new Model(), model -> new InMemoryStore())
+        .check(commands(() -> rs -> new Model(), model -> new InMemoryStore())
                 .add(3, (rs, model) -> {
                     String key = keyGen.next(rs);
                     int value = valGen.nextInt(rs);

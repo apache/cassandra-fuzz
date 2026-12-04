@@ -24,7 +24,6 @@ import java.util.EnumSet;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Objects;
-import java.util.Random;
 import java.util.SequencedSet;
 import java.util.Set;
 import java.util.SortedSet;
@@ -35,19 +34,47 @@ import java.util.function.Supplier;
 import java.util.random.RandomGenerator;
 
 /**
- * Extension of {@link RandomGenerator} that adds convenience helpers for property-based testing
- * (such as {@link #fork()}, {@link #decide(double)}, biased distributions, and collection picking).
+ * Rich random source used throughout {@code cassandra-fuzz}.
  * <p>
- * Because this interface extends {@link RandomGenerator}, instances can be passed directly to
- * {@link Gen}, {@link IntGen}, {@link LongGen}, and any standard JDK API accepting a {@link RandomGenerator}.
+ * Mirrors the core methods of {@link RandomGenerator} while adding property-testing helpers
+ * ({@link #fork()}, {@link #decide(double)}, {@link #pick(List)}, {@link #pickInt(int, int, int...)},
+ * biased distributions, etc.). Use {@link #asJdkRandom()} to interoperate with JDK APIs expecting
+ * a {@link RandomGenerator}, and {@link #wrap(RandomGenerator)} to adapt any JDK {@link RandomGenerator}.
  */
-public interface RandomGeneratorPlus extends RandomGenerator {
-    /**
-     * Creates an independent child {@link RandomGeneratorPlus} seeded from this generator.
-     */
-    default RandomGeneratorPlus fork() {
-        return RandomGenerators.create(nextLong());
+public interface RandomSource {
+    static RandomSource create(long seed) {
+        return WrappedRandomSource.create(seed);
     }
+
+    static RandomSource wrap(RandomGenerator delegate) {
+        Objects.requireNonNull(delegate, "delegate");
+        return new WrappedRandomSource(delegate);
+    }
+
+    static long nextSeed() {
+        return WrappedRandomSource.nextSeed();
+    }
+
+    /**
+     * Returns a {@link RandomGenerator} backed by this random source for interop with JDK APIs.
+     */
+    RandomGenerator asJdkRandom();
+
+    /**
+     * Creates an independent child {@link RandomSource}. Uses {@link RandomGenerator.SplittableGenerator#split()}
+     * when supported by the underlying generator, otherwise seeds a new generator from {@link #nextLong()}.
+     */
+    default RandomSource fork() {
+        RandomGenerator jdk = asJdkRandom();
+        if (jdk instanceof RandomGenerator.SplittableGenerator splittable) {
+            return wrap(splittable.split());
+        }
+        return create(nextLong());
+    }
+
+    void nextBytes(byte[] bytes);
+
+    boolean nextBoolean();
 
     default BooleanSupplier uniformBools() {
         return this::nextBoolean;
@@ -65,27 +92,34 @@ public interface RandomGeneratorPlus extends RandomGenerator {
     }
 
     /**
-     * Returns true with a probability of {@code chance}. This is logically the same as
-     * {@code nextFloat() < chance}.
-     *
-     * @param chance cumulative probability in range [0..1]
+     * Returns true with a probability of {@code chance}. Logically equivalent to {@code nextFloat() < chance}.
      */
     default boolean decide(float chance) {
-        return RandomGenerators.decide(this, chance);
+        return nextFloat() < chance;
     }
 
     /**
-     * Returns true with a probability of {@code chance}. This is logically the same as
-     * {@code nextDouble() < chance}.
-     *
-     * @param chance cumulative probability in range [0..1]
+     * Returns true with a probability of {@code chance}. Logically equivalent to {@code nextDouble() < chance}.
      */
     default boolean decide(double chance) {
-        return RandomGenerators.decide(this, chance);
+        return nextDouble() < chance;
     }
 
+    int nextInt();
+
+    int nextInt(int bound);
+
+    int nextInt(int origin, int bound);
+
     default int nextBiasedInt(int minInclusive, int median, int maxExclusive) {
-        return RandomGenerators.nextBiasedInt(this, minInclusive, median, maxExclusive);
+        WrappedRandomSource.checkBiasedUniform(minInclusive, median, maxExclusive);
+
+        int range = Math.max(maxExclusive - median, median - minInclusive) * 2;
+        int next = nextInt(range) - range / 2;
+        next += median;
+        return next >= median
+                ? next < maxExclusive ? next : nextInt(median, maxExclusive)
+                : next >= minInclusive ? next : minInclusive == median ? median : nextInt(minInclusive, median);
     }
 
     default IntSupplier uniformInts(int minInclusive, int maxExclusive) {
@@ -93,12 +127,25 @@ public interface RandomGeneratorPlus extends RandomGenerator {
     }
 
     default IntSupplier biasedUniformInts(int minInclusive, int median, int maxExclusive) {
-        RandomGenerators.checkBiasedUniform(minInclusive, median, maxExclusive);
+        WrappedRandomSource.checkBiasedUniform(minInclusive, median, maxExclusive);
         return () -> nextBiasedInt(minInclusive, median, maxExclusive);
     }
 
+    long nextLong();
+
+    long nextLong(long bound);
+
+    long nextLong(long origin, long bound);
+
     default long nextBiasedLong(long minInclusive, long median, long maxExclusive) {
-        return RandomGenerators.nextBiasedLong(this, minInclusive, median, maxExclusive);
+        WrappedRandomSource.checkBiasedUniform(minInclusive, median, maxExclusive);
+
+        long range = Math.max(maxExclusive - median, median - minInclusive) * 2;
+        long next = nextLong(range) - range / 2;
+        next += median;
+        return next >= median
+                ? next < maxExclusive ? next : nextLong(median, maxExclusive)
+                : next >= minInclusive ? next : minInclusive == median ? median : nextLong(minInclusive, median);
     }
 
     default LongSupplier uniformLongs(long minInclusive, long maxExclusive) {
@@ -106,9 +153,25 @@ public interface RandomGeneratorPlus extends RandomGenerator {
     }
 
     default LongSupplier biasedUniformLongs(long minInclusive, long median, long maxExclusive) {
-        RandomGenerators.checkBiasedUniform(minInclusive, median, maxExclusive);
+        WrappedRandomSource.checkBiasedUniform(minInclusive, median, maxExclusive);
         return () -> nextBiasedLong(minInclusive, median, maxExclusive);
     }
+
+    float nextFloat();
+
+    float nextFloat(float bound);
+
+    float nextFloat(float origin, float bound);
+
+    double nextDouble();
+
+    double nextDouble(double bound);
+
+    double nextDouble(double origin, double bound);
+
+    double nextGaussian();
+
+    double nextGaussian(double mean, double stddev);
 
     default int pickInt(int first, int second, int... rest) {
         int offset = nextInt(0, rest.length + 2);
@@ -188,22 +251,29 @@ public interface RandomGeneratorPlus extends RandomGenerator {
     }
 
     default <T> T pick(T[] array) {
-        return RandomGenerators.pick(this, array);
+        return array[nextInt(array.length)];
     }
 
     default <T> T pick(List<T> values) {
-        return RandomGenerators.pick(this, values);
+        return pick(values, 0, values.size());
     }
 
     default <T> T pick(List<T> values, int offset, int length) {
-        return RandomGenerators.pick(this, values, offset, length);
+        Objects.checkFromIndexSize(offset, length, values.size());
+        if (length == 1) return values.get(offset);
+        return values.get(nextInt(offset, offset + length));
     }
 
     default float[] randomWeights(int length) {
-        return RandomGenerators.randomWeights(this, length);
-    }
-
-    default Random asJdkRandom() {
-        return Random.from(this);
+        float[] weights = new float[length - 1];
+        float sum = 0;
+        for (int i = 0; i < weights.length; ++i) {
+            weights[i] = sum += nextFloat();
+        }
+        sum += nextFloat();
+        for (int i = 0; i < weights.length; ++i) {
+            weights[i] /= sum;
+        }
+        return weights;
     }
 }

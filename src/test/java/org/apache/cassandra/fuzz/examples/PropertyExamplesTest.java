@@ -21,23 +21,31 @@ package org.apache.cassandra.fuzz.examples;
 import static org.apache.cassandra.fuzz.Property.qt;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
 import org.apache.cassandra.fuzz.Gens;
-import org.apache.cassandra.fuzz.RandomGeneratorPlus;
+import org.apache.cassandra.fuzz.RandomSource;
 import org.junit.jupiter.api.Test;
 
 class PropertyExamplesTest {
     @Test
-    void basicRandomGeneratorPlus() {
+    void basicRandomSource() {
         // @start region="property-random"
         qt().check(rs -> {
             int value = rs.nextInt(1, 100);
-            RandomGeneratorPlus child = rs.fork();
+            RandomSource child = rs.fork();
             boolean coin = child.decide(0.5);
             String chosen = rs.pick("a", "b", "c");
+
+            // Interop with JDK APIs expecting java.util.random.RandomGenerator
+            List<String> items = new ArrayList<>(List.of("x", "y", "z"));
+            Collections.shuffle(items, rs.asJdkRandom());
 
             assertThat(value).isBetween(1, 99);
             assertThat(chosen).isIn("a", "b", "c");
             assertThat(coin).isIn(true, false);
+            assertThat(items).containsExactlyInAnyOrder("x", "y", "z");
         });
         // @end
     }
