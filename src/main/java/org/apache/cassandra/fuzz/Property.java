@@ -54,11 +54,11 @@ public class Property {
             return (T) this;
         }
 
-        @SuppressWarnings("unchecked")
         public T withOnlySeed(long seed) {
             return withSeed(seed).withExamples(1);
         }
 
+        @SuppressWarnings("unchecked")
         public T withExamples(int examples) {
             if (examples <= 0) throw new IllegalArgumentException("Examples must be positive");
             this.examples = examples;

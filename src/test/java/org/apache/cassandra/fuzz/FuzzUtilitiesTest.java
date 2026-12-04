@@ -196,7 +196,7 @@ class FuzzUtilitiesTest {
         for (int i = 0; i < 20; i++) {
             String dns = Gens.strings().dnsDomainName().next(rs);
             assertThat(dns.length()).isBetween(1, 253);
-            for (String label : dns.split("\\.")) {
+            for (String label : dns.split("\\.", -1)) {
                 assertThat(label.length()).isBetween(1, 63);
                 assertThat(label).doesNotStartWith("-").doesNotEndWith("-");
             }

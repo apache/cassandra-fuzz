@@ -1570,6 +1570,7 @@ public class Gens {
             return between(DEFAULT_MIN, DEFAULT_MAX);
         }
 
+        @SuppressWarnings("JavaInstantGetSecondsGetNano")
         public Gen<Instant> between(Instant minInclusive, Instant maxInclusive) {
             Objects.requireNonNull(minInclusive, "minInclusive");
             Objects.requireNonNull(maxInclusive, "maxInclusive");
@@ -1695,6 +1696,7 @@ public class Gens {
                 Reset.tryReset(fn);
                 int size = sizeGen.nextInt(r);
                 //noinspection unchecked
+                @SuppressWarnings("unchecked")
                 T[] list = (T[]) Array.newInstance(type, size);
                 for (int i = 0; i < size; i++) list[i] = fn.next(r);
                 return list;
@@ -1769,6 +1771,7 @@ public class Gens {
     }
 
     private static final class IgnoreGenResult extends RuntimeException {
+        @SuppressWarnings("StaticAssignmentOfThrowable")
         private static final IgnoreGenResult INSTANCE = new IgnoreGenResult();
 
         private IgnoreGenResult() {

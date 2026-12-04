@@ -29,9 +29,9 @@ build:
 test *args:
     ./gradlew test {{ args }}
 
-# Full verification: format + license check (RAT) + checkstyle + spotbugs + tests + coverage
+# Full verification: format + license check (RAT) + checkstyle + spotbugs + tests + coverage + javadoc
 check *args: lint
-    ./gradlew check {{ args }}
+    ./gradlew check javadoc {{ args }}
 
 # Format all source files, apply Apache license headers, and sync doc snippets
 lint *args:
