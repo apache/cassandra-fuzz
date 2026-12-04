@@ -28,6 +28,7 @@ import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.DataInputStream;
 import java.io.DataOutputStream;
+import java.io.UncheckedIOException;
 import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.net.Inet4Address;
@@ -45,6 +46,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.random.RandomGenerator;
 import org.junit.jupiter.api.Test;
 
 class FuzzUtilitiesTest {
@@ -300,29 +302,81 @@ class FuzzUtilitiesTest {
 
     @Test
     void validatingRandomSourceRecordsReplaysAndDetectsDivergence() {
-        ByteArrayOutputStream buf = new ByteArrayOutputStream();
-        RandomSource rec = ValidatingRandomSource.recording(new DataOutputStream(buf), RandomSource.create(99L), true);
-        int a1 = rec.nextInt(100);
-        RandomSource recFork = rec.fork();
-        long b1 = recFork.nextLong();
-        boolean c1 = rec.nextBoolean();
+        for (boolean recordStackTrace : new boolean[] {false, true}) {
+            ByteArrayOutputStream buf = new ByteArrayOutputStream();
+            RandomSource rec = ValidatingRandomSource.recording(
+                    new DataOutputStream(buf), RandomSource.create(99L), recordStackTrace);
+            int a1 = rec.nextInt(100);
+            RandomSource recFork = rec.fork();
+            long b1 = recFork.nextLong();
+            RandomSource recNestedFork = recFork.fork();
+            int n1 = recNestedFork.nextInt();
+            boolean c1 = rec.nextBoolean();
 
-        // Exact replay succeeds
-        RandomSource rep = ValidatingRandomSource.replaying(
-                new DataInputStream(new ByteArrayInputStream(buf.toByteArray())), RandomSource.create(99L), true);
-        assertThat(rep.nextInt(100)).isEqualTo(a1);
-        RandomSource repFork = rep.fork();
-        assertThat(repFork.nextLong()).isEqualTo(b1);
-        assertThat(rep.nextBoolean()).isEqualTo(c1);
+            // Exact replay succeeds without passing recordStackTrace (self-describing header)
+            RandomSource rep = ValidatingRandomSource.replaying(
+                    new DataInputStream(new ByteArrayInputStream(buf.toByteArray())), RandomSource.create(99L));
+            assertThat(rep.nextInt(100)).isEqualTo(a1);
+            RandomSource repFork = rep.fork();
+            assertThat(repFork.nextLong()).isEqualTo(b1);
+            RandomSource repNestedFork = repFork.fork();
+            assertThat(repNestedFork.nextInt()).isEqualTo(n1);
+            assertThat(rep.nextBoolean()).isEqualTo(c1);
 
-        // Divergent replay fails with diagnostic message
-        RandomSource bad = ValidatingRandomSource.replaying(
-                new DataInputStream(new ByteArrayInputStream(buf.toByteArray())), RandomSource.create(99L), true);
-        assertThat(bad.nextInt(100)).isEqualTo(a1);
-        assertThatThrownBy(bad::nextBoolean)
-                .isInstanceOf(AssertionError.class)
-                .hasMessageContaining("Non-deterministic RNG divergence")
-                .hasMessageContaining("Expected stack:");
+            // Divergent replay fails with diagnostic message (including stack traces iff recorded)
+            RandomSource bad = ValidatingRandomSource.replaying(
+                    new DataInputStream(new ByteArrayInputStream(buf.toByteArray())), RandomSource.create(99L));
+            assertThat(bad.nextInt(100)).isEqualTo(a1);
+            var assertion = assertThatThrownBy(bad::nextBoolean)
+                    .isInstanceOf(AssertionError.class)
+                    .hasMessageContaining("Non-deterministic RNG divergence");
+            if (recordStackTrace) {
+                assertion.hasMessageContaining("Expected stack:").hasMessageContaining("Actual stack:");
+            } else {
+                assertion.hasMessageNotContaining("Expected stack:");
+            }
+        }
+    }
+
+    @Test
+    void validatingRandomSourceRejectsInvalidHeader() throws Exception {
+        // Empty / truncated stream
+        assertThatThrownBy(() -> ValidatingRandomSource.replaying(
+                        new DataInputStream(new ByteArrayInputStream(new byte[0])), RandomSource.create(1L)))
+                .isInstanceOf(UncheckedIOException.class)
+                .hasMessageContaining("header");
+
+        // Truncated mid-header (magic only, missing version & flag)
+        ByteArrayOutputStream truncated = new ByteArrayOutputStream();
+        new DataOutputStream(truncated).writeInt(0x43465652);
+        assertThatThrownBy(() -> ValidatingRandomSource.replaying(
+                        new DataInputStream(new ByteArrayInputStream(truncated.toByteArray())),
+                        RandomSource.create(1L)))
+                .isInstanceOf(UncheckedIOException.class)
+                .hasMessageContaining("header");
+
+        // Invalid magic
+        ByteArrayOutputStream badMagic = new ByteArrayOutputStream();
+        DataOutputStream badMagicOut = new DataOutputStream(badMagic);
+        badMagicOut.writeInt(0xDEADBEEF);
+        badMagicOut.writeByte(1);
+        badMagicOut.writeBoolean(false);
+        assertThatThrownBy(() -> ValidatingRandomSource.replaying(
+                        new DataInputStream(new ByteArrayInputStream(badMagic.toByteArray())), RandomSource.create(1L)))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("magic");
+
+        // Unsupported version
+        ByteArrayOutputStream badVersion = new ByteArrayOutputStream();
+        DataOutputStream badVersionOut = new DataOutputStream(badVersion);
+        badVersionOut.writeInt(0x43465652);
+        badVersionOut.writeByte(99);
+        badVersionOut.writeBoolean(false);
+        assertThatThrownBy(() -> ValidatingRandomSource.replaying(
+                        new DataInputStream(new ByteArrayInputStream(badVersion.toByteArray())),
+                        RandomSource.create(1L)))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("version");
     }
 
     @Test
@@ -347,5 +401,145 @@ class FuzzUtilitiesTest {
         assertThatThrownBy(() -> bad.asJdkRandom().nextLong())
                 .isInstanceOf(AssertionError.class)
                 .hasMessageContaining("Non-deterministic RNG divergence");
+    }
+
+    @Test
+    void defaultAsJdkRandomDelegatesAllMethodsToCustomRandomSource() {
+        List<String> calls = new ArrayList<>();
+        RandomSource delegate = RandomSource.create(123L);
+        RandomSource custom = new RandomSource() {
+            @Override
+            public void nextBytes(byte[] bytes) {
+                calls.add("nextBytes");
+                delegate.nextBytes(bytes);
+            }
+
+            @Override
+            public boolean nextBoolean() {
+                calls.add("nextBoolean");
+                return delegate.nextBoolean();
+            }
+
+            @Override
+            public int nextInt() {
+                calls.add("nextInt");
+                return delegate.nextInt();
+            }
+
+            @Override
+            public int nextInt(int bound) {
+                calls.add("nextInt(bound)");
+                return delegate.nextInt(bound);
+            }
+
+            @Override
+            public int nextInt(int origin, int bound) {
+                calls.add("nextInt(origin,bound)");
+                return delegate.nextInt(origin, bound);
+            }
+
+            @Override
+            public long nextLong() {
+                calls.add("nextLong");
+                return delegate.nextLong();
+            }
+
+            @Override
+            public long nextLong(long bound) {
+                calls.add("nextLong(bound)");
+                return delegate.nextLong(bound);
+            }
+
+            @Override
+            public long nextLong(long origin, long bound) {
+                calls.add("nextLong(origin,bound)");
+                return delegate.nextLong(origin, bound);
+            }
+
+            @Override
+            public float nextFloat() {
+                calls.add("nextFloat");
+                return delegate.nextFloat();
+            }
+
+            @Override
+            public float nextFloat(float bound) {
+                calls.add("nextFloat(bound)");
+                return delegate.nextFloat(bound);
+            }
+
+            @Override
+            public float nextFloat(float origin, float bound) {
+                calls.add("nextFloat(origin,bound)");
+                return delegate.nextFloat(origin, bound);
+            }
+
+            @Override
+            public double nextDouble() {
+                calls.add("nextDouble");
+                return delegate.nextDouble();
+            }
+
+            @Override
+            public double nextDouble(double bound) {
+                calls.add("nextDouble(bound)");
+                return delegate.nextDouble(bound);
+            }
+
+            @Override
+            public double nextDouble(double origin, double bound) {
+                calls.add("nextDouble(origin,bound)");
+                return delegate.nextDouble(origin, bound);
+            }
+
+            @Override
+            public double nextGaussian() {
+                calls.add("nextGaussian");
+                return delegate.nextGaussian();
+            }
+
+            @Override
+            public double nextGaussian(double mean, double stddev) {
+                calls.add("nextGaussian(mean,stddev)");
+                return delegate.nextGaussian(mean, stddev);
+            }
+        };
+
+        RandomGenerator jdk = custom.asJdkRandom();
+        jdk.nextBytes(new byte[4]);
+        jdk.nextBoolean();
+        jdk.nextInt();
+        jdk.nextInt(10);
+        jdk.nextInt(1, 10);
+        jdk.nextLong();
+        jdk.nextLong(10L);
+        jdk.nextLong(1L, 10L);
+        jdk.nextFloat();
+        jdk.nextFloat(1.0f);
+        jdk.nextFloat(0.5f, 1.0f);
+        jdk.nextDouble();
+        jdk.nextDouble(1.0);
+        jdk.nextDouble(0.5, 1.0);
+        jdk.nextGaussian();
+        jdk.nextGaussian(0.0, 1.0);
+
+        assertThat(calls)
+                .containsExactly(
+                        "nextBytes",
+                        "nextBoolean",
+                        "nextInt",
+                        "nextInt(bound)",
+                        "nextInt(origin,bound)",
+                        "nextLong",
+                        "nextLong(bound)",
+                        "nextLong(origin,bound)",
+                        "nextFloat",
+                        "nextFloat(bound)",
+                        "nextFloat(origin,bound)",
+                        "nextDouble",
+                        "nextDouble(bound)",
+                        "nextDouble(origin,bound)",
+                        "nextGaussian",
+                        "nextGaussian(mean,stddev)");
     }
 }

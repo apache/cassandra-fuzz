@@ -54,17 +54,6 @@ final class WrappedRandomSource implements RandomSource {
         }
     }
 
-    static void checkBiasedUniform(long minInclusive, long median, long maxExclusive) {
-        if (minInclusive > median) {
-            throw new IllegalArgumentException(
-                    String.format("Min (%s) should be equal to or less than median (%d).", minInclusive, median));
-        }
-        if (median >= maxExclusive) {
-            throw new IllegalArgumentException(
-                    String.format("Median (%s) should be less than max (%d).", median, maxExclusive));
-        }
-    }
-
     @Override
     public RandomGenerator asJdkRandom() {
         return delegate;

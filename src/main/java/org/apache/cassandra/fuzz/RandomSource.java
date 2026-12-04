@@ -55,8 +55,95 @@ public interface RandomSource {
 
     /**
      * Returns a {@link RandomGenerator} backed by this random source for interop with JDK APIs.
+     * <p>
+     * The default implementation returns a delegating adapter that routes all {@link RandomGenerator}
+     * methods back to this {@link RandomSource}, so decorators (such as {@link ValidatingRandomSource})
+     * are not bypassed.
      */
-    RandomGenerator asJdkRandom();
+    default RandomGenerator asJdkRandom() {
+        RandomSource self = this;
+        return new RandomGenerator() {
+            @Override
+            public void nextBytes(byte[] bytes) {
+                self.nextBytes(bytes);
+            }
+
+            @Override
+            public boolean nextBoolean() {
+                return self.nextBoolean();
+            }
+
+            @Override
+            public int nextInt() {
+                return self.nextInt();
+            }
+
+            @Override
+            public int nextInt(int bound) {
+                return self.nextInt(bound);
+            }
+
+            @Override
+            public int nextInt(int origin, int bound) {
+                return self.nextInt(origin, bound);
+            }
+
+            @Override
+            public long nextLong() {
+                return self.nextLong();
+            }
+
+            @Override
+            public long nextLong(long bound) {
+                return self.nextLong(bound);
+            }
+
+            @Override
+            public long nextLong(long origin, long bound) {
+                return self.nextLong(origin, bound);
+            }
+
+            @Override
+            public float nextFloat() {
+                return self.nextFloat();
+            }
+
+            @Override
+            public float nextFloat(float bound) {
+                return self.nextFloat(bound);
+            }
+
+            @Override
+            public float nextFloat(float origin, float bound) {
+                return self.nextFloat(origin, bound);
+            }
+
+            @Override
+            public double nextDouble() {
+                return self.nextDouble();
+            }
+
+            @Override
+            public double nextDouble(double bound) {
+                return self.nextDouble(bound);
+            }
+
+            @Override
+            public double nextDouble(double origin, double bound) {
+                return self.nextDouble(origin, bound);
+            }
+
+            @Override
+            public double nextGaussian() {
+                return self.nextGaussian();
+            }
+
+            @Override
+            public double nextGaussian(double mean, double stddev) {
+                return self.nextGaussian(mean, stddev);
+            }
+        };
+    }
 
     /**
      * Creates an independent child {@link RandomSource}. Uses {@link RandomGenerator.SplittableGenerator#split()}
@@ -95,7 +182,7 @@ public interface RandomSource {
     int nextInt(int origin, int bound);
 
     default int nextBiasedInt(int minInclusive, int median, int maxExclusive) {
-        WrappedRandomSource.checkBiasedUniform(minInclusive, median, maxExclusive);
+        checkBiasedUniform(minInclusive, median, maxExclusive);
         return nextBoolean()
                 ? (minInclusive == median ? median : nextInt(minInclusive, median))
                 : nextInt(median, maxExclusive);
@@ -108,10 +195,21 @@ public interface RandomSource {
     long nextLong(long origin, long bound);
 
     default long nextBiasedLong(long minInclusive, long median, long maxExclusive) {
-        WrappedRandomSource.checkBiasedUniform(minInclusive, median, maxExclusive);
+        checkBiasedUniform(minInclusive, median, maxExclusive);
         return nextBoolean()
                 ? (minInclusive == median ? median : nextLong(minInclusive, median))
                 : nextLong(median, maxExclusive);
+    }
+
+    private static void checkBiasedUniform(long minInclusive, long median, long maxExclusive) {
+        if (minInclusive > median) {
+            throw new IllegalArgumentException(
+                    String.format("Min (%s) should be equal to or less than median (%d).", minInclusive, median));
+        }
+        if (median >= maxExclusive) {
+            throw new IllegalArgumentException(
+                    String.format("Median (%s) should be less than max (%d).", median, maxExclusive));
+        }
     }
 
     /**
