@@ -104,8 +104,48 @@ public class Property {
             return new SingleBuilder<>(gen, this);
         }
 
+        public SingleBuilder<Integer> forAll(IntGen gen) {
+            return forAll(gen.boxed());
+        }
+
+        public SingleBuilder<Long> forAll(LongGen gen) {
+            return forAll(gen.boxed());
+        }
+
         public <A, B> DoubleBuilder<A, B> forAll(Gen<A> a, Gen<B> b) {
             return new DoubleBuilder<>(a, b, this);
+        }
+
+        public <B> DoubleBuilder<Integer, B> forAll(IntGen a, Gen<B> b) {
+            return forAll(a.boxed(), b);
+        }
+
+        public <A> DoubleBuilder<A, Integer> forAll(Gen<A> a, IntGen b) {
+            return forAll(a, b.boxed());
+        }
+
+        public DoubleBuilder<Integer, Integer> forAll(IntGen a, IntGen b) {
+            return forAll(a.boxed(), b.boxed());
+        }
+
+        public <B> DoubleBuilder<Long, B> forAll(LongGen a, Gen<B> b) {
+            return forAll(a.boxed(), b);
+        }
+
+        public <A> DoubleBuilder<A, Long> forAll(Gen<A> a, LongGen b) {
+            return forAll(a, b.boxed());
+        }
+
+        public DoubleBuilder<Long, Long> forAll(LongGen a, LongGen b) {
+            return forAll(a.boxed(), b.boxed());
+        }
+
+        public DoubleBuilder<Integer, Long> forAll(IntGen a, LongGen b) {
+            return forAll(a.boxed(), b.boxed());
+        }
+
+        public DoubleBuilder<Long, Integer> forAll(LongGen a, IntGen b) {
+            return forAll(a.boxed(), b.boxed());
         }
 
         public <A, B, C> TrippleBuilder<A, B, C> forAll(Gen<A> a, Gen<B> b, Gen<C> c) {

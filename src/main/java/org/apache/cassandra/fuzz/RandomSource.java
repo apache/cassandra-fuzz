@@ -24,13 +24,11 @@ import java.util.EnumSet;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.SequencedSet;
 import java.util.Set;
 import java.util.SortedSet;
-import java.util.function.BooleanSupplier;
-import java.util.function.IntSupplier;
-import java.util.function.LongSupplier;
-import java.util.function.Supplier;
+import java.util.function.Predicate;
 import java.util.random.RandomGenerator;
 
 /**
@@ -76,21 +74,6 @@ public interface RandomSource {
 
     boolean nextBoolean();
 
-    default BooleanSupplier uniformBools() {
-        return this::nextBoolean;
-    }
-
-    default BooleanSupplier biasedUniformBools(float chance) {
-        return () -> decide(chance);
-    }
-
-    default Supplier<BooleanSupplier> biasedUniformBoolsSupplier(float minChance) {
-        return () -> {
-            float chance = minChance + (1 - minChance) * nextFloat();
-            return () -> decide(chance);
-        };
-    }
-
     /**
      * Returns true with a probability of {@code chance}. Logically equivalent to {@code nextFloat() < chance}.
      */
@@ -122,15 +105,6 @@ public interface RandomSource {
                 : next >= minInclusive ? next : minInclusive == median ? median : nextInt(minInclusive, median);
     }
 
-    default IntSupplier uniformInts(int minInclusive, int maxExclusive) {
-        return () -> nextInt(minInclusive, maxExclusive);
-    }
-
-    default IntSupplier biasedUniformInts(int minInclusive, int median, int maxExclusive) {
-        WrappedRandomSource.checkBiasedUniform(minInclusive, median, maxExclusive);
-        return () -> nextBiasedInt(minInclusive, median, maxExclusive);
-    }
-
     long nextLong();
 
     long nextLong(long bound);
@@ -148,13 +122,62 @@ public interface RandomSource {
                 : next >= minInclusive ? next : minInclusive == median ? median : nextLong(minInclusive, median);
     }
 
-    default LongSupplier uniformLongs(long minInclusive, long maxExclusive) {
-        return () -> nextLong(minInclusive, maxExclusive);
+    /**
+     * Generates an {@code int} in {@code [minInclusive, maxInclusive]} distributed uniformly in log2 space,
+     * spreading samples evenly across orders of magnitude.
+     */
+    default int nextLog2UniformInt(int minInclusive, int maxInclusive) {
+        return Math.toIntExact(nextLog2UniformLong(minInclusive, maxInclusive));
     }
 
-    default LongSupplier biasedUniformLongs(long minInclusive, long median, long maxExclusive) {
-        WrappedRandomSource.checkBiasedUniform(minInclusive, median, maxExclusive);
-        return () -> nextBiasedLong(minInclusive, median, maxExclusive);
+    /**
+     * Generates a {@code long} in {@code [minInclusive, maxInclusive]} distributed uniformly in log2 space,
+     * spreading samples evenly across orders of magnitude.
+     */
+    default long nextLog2UniformLong(long minInclusive, long maxInclusive) {
+        if (minInclusive < 0 || minInclusive > maxInclusive) {
+            throw new IllegalArgumentException(
+                    "Expected 0 <= minInclusive <= maxInclusive; got [" + minInclusive + ", " + maxInclusive + "]");
+        }
+        if (minInclusive == maxInclusive) return minInclusive;
+        double logMin = Math.log((double) Math.max(1L, minInclusive)) / Math.log(2.0);
+        double logMax = Math.log((double) Math.max(1L, maxInclusive)) / Math.log(2.0);
+        double sample = Math.pow(2.0, logMin + nextDouble() * (logMax - logMin));
+        long result = Math.round(sample);
+        return Math.clamp(result, minInclusive, maxInclusive);
+    }
+
+    /**
+     * Generates a quantized log2-uniform {@code long} in {@code [minInclusive, maxInclusive]} across
+     * {@code quantizations} discrete logarithmic buckets.
+     */
+    default long nextQuantizedLog2UniformLong(long minInclusive, long maxInclusive, int quantizations) {
+        if (quantizations <= 0) {
+            throw new IllegalArgumentException("quantizations must be positive; got " + quantizations);
+        }
+        if (minInclusive < 0 || minInclusive > maxInclusive) {
+            throw new IllegalArgumentException(
+                    "Expected 0 <= minInclusive <= maxInclusive; got [" + minInclusive + ", " + maxInclusive + "]");
+        }
+        if (minInclusive == maxInclusive || quantizations == 1) return minInclusive;
+        int bucket = nextInt(quantizations);
+        double fraction = (double) bucket / (quantizations - 1);
+        double logMin = Math.log((double) Math.max(1L, minInclusive)) / Math.log(2.0);
+        double logMax = Math.log((double) Math.max(1L, maxInclusive)) / Math.log(2.0);
+        long result = Math.round(Math.pow(2.0, logMin + fraction * (logMax - logMin)));
+        return Math.clamp(result, minInclusive, maxInclusive);
+    }
+
+    /**
+     * Generates a quantized log2-uniform {@code float} in {@code (0, 1]} across {@code quantizations}
+     * discrete buckets (useful for spreading probabilities across orders of magnitude).
+     */
+    default float nextQuantizedLog2UniformFloat(int quantizations) {
+        if (quantizations <= 0) {
+            throw new IllegalArgumentException("quantizations must be positive; got " + quantizations);
+        }
+        int bucket = nextInt(quantizations);
+        return (float) Math.pow(2.0, -bucket);
     }
 
     float nextFloat();
@@ -262,6 +285,23 @@ public interface RandomSource {
         Objects.checkFromIndexSize(offset, length, values.size());
         if (length == 1) return values.get(offset);
         return values.get(nextInt(offset, offset + length));
+    }
+
+    /**
+     * Picks a uniformly random element from {@code values} that satisfies {@code filter},
+     * or {@link Optional#empty()} if no elements match.
+     */
+    default <T> Optional<T> pick(List<T> values, Predicate<? super T> filter) {
+        Objects.requireNonNull(values, "values");
+        Objects.requireNonNull(filter, "filter");
+        List<T> matching = new ArrayList<>();
+        for (T value : values) {
+            if (filter.test(value)) {
+                matching.add(value);
+            }
+        }
+        if (matching.isEmpty()) return Optional.empty();
+        return Optional.of(pick(matching));
     }
 
     default float[] randomWeights(int length) {

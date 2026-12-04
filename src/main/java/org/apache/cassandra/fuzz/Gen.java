@@ -18,6 +18,8 @@
 
 package org.apache.cassandra.fuzz;
 
+import java.util.HashSet;
+import java.util.Set;
 import java.util.function.BiFunction;
 import java.util.function.Function;
 import java.util.function.Predicate;
@@ -134,6 +136,61 @@ public interface Gen<A> {
                 if (fn.test(v)) return v;
             }
             return defaultValue;
+        };
+    }
+
+    /**
+     * Creates a new bounded generator that only produces values matching the provided predicate,
+     * throwing {@link IllegalStateException} if no matching value is found within {@code maxAttempts}.
+     */
+    default Gen<A> filter(int maxAttempts, Predicate<A> fn) {
+        if (maxAttempts <= 0)
+            throw new IllegalArgumentException(String.format("Max attempts must be positive; given %d", maxAttempts));
+        Gen<A> self = this;
+        return r -> {
+            for (int i = 0; i < maxAttempts; i++) {
+                A v = self.next(r);
+                if (fn.test(v)) return v;
+            }
+            throw new IllegalStateException(
+                    "Unable to generate a value matching predicate after " + maxAttempts + " attempts");
+        };
+    }
+
+    /**
+     * Creates a stateful generator that only produces values not previously emitted by this generator.
+     */
+    default Gen<A> unique() {
+        Set<A> seen = new HashSet<>();
+        return filter(seen::add);
+    }
+
+    /**
+     * Creates a stateful generator that only produces values not previously emitted by this generator,
+     * throwing {@link IllegalStateException} if no unique value is found within {@code maxAttempts}.
+     */
+    default Gen<A> unique(int maxAttempts) {
+        Set<A> seen = new HashSet<>();
+        return filter(maxAttempts, seen::add);
+    }
+
+    /**
+     * Memoizes the first value produced by this generator and returns it on all subsequent calls.
+     */
+    default Gen<A> cached() {
+        Gen<A> self = this;
+        return new Gen<>() {
+            private boolean initialized;
+            private A value;
+
+            @Override
+            public A next(RandomSource random) {
+                if (!initialized) {
+                    value = self.next(random);
+                    initialized = true;
+                }
+                return value;
+            }
         };
     }
 

@@ -28,6 +28,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.concurrent.TimeUnit;
 import java.util.function.BiFunction;
 import java.util.function.Consumer;
 import java.util.function.Function;
@@ -262,6 +263,61 @@ public class Stateful {
         public void process(State state, SystemUnderTest sut) throws Throwable {
             // don't call delegate here else the process function calls the delegate and not this class
             Command.super.process(state, sut);
+        }
+    }
+
+    /**
+     * Wraps a {@link Command} to log start, elapsed duration on success, and error details on failure
+     * to a caller-supplied {@link Consumer}. Recursively wraps steps inside a {@link MultistepCommand}.
+     */
+    public static class LoggingCommand<State, SystemUnderTest, Result>
+            extends ForwardingCommand<State, SystemUnderTest, Result> {
+        private final Consumer<String> logger;
+
+        public LoggingCommand(Command<State, SystemUnderTest, Result> delegate, Consumer<String> logger) {
+            super(delegate);
+            this.logger = Objects.requireNonNull(logger, "logger");
+        }
+
+        @SuppressWarnings("unchecked")
+        public static <State, SystemUnderTest> Command<State, SystemUnderTest, ?> wrap(
+                Command<State, SystemUnderTest, ?> command, Consumer<String> logger) {
+            if (command instanceof MultistepCommand<?, ?>) {
+                MultistepCommand<State, SystemUnderTest> multistep = (MultistepCommand<State, SystemUnderTest>) command;
+                List<Command<State, SystemUnderTest, ?>> wrapped = new ArrayList<>();
+                for (Command<State, SystemUnderTest, ?> step : multistep) {
+                    wrapped.add(wrap(step, logger));
+                }
+                return multistep(wrapped);
+            }
+            return new LoggingCommand<>(command, logger);
+        }
+
+        /**
+         * Returns a {@link CommandsBuilder#commandsTransformer(BiFunction)} that wraps every generated
+         * command with {@link LoggingCommand}.
+         */
+        public static <State, SystemUnderTest>
+                BiFunction<State, Gen<Command<State, SystemUnderTest, ?>>, Gen<Command<State, SystemUnderTest, ?>>>
+                        factory(Consumer<String> logger) {
+            Objects.requireNonNull(logger, "logger");
+            return (state, gen) -> gen.map(cmd -> wrap(cmd, logger));
+        }
+
+        @Override
+        public void process(State state, SystemUnderTest sut) throws Throwable {
+            String description = detailed(state);
+            logger.accept("Starting command: " + description);
+            long startNanos = System.nanoTime();
+            try {
+                super.process(state, sut);
+                long elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startNanos);
+                logger.accept("Completed command in " + elapsedMs + "ms: " + description);
+            } catch (Throwable t) {
+                long elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startNanos);
+                logger.accept("Failed command after " + elapsedMs + "ms: " + description + " -> " + t);
+                throw t;
+            }
         }
     }
 

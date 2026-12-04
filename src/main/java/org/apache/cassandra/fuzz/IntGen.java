@@ -18,6 +18,8 @@
 
 package org.apache.cassandra.fuzz;
 
+import java.util.HashSet;
+import java.util.Set;
 import java.util.function.IntFunction;
 import java.util.function.IntPredicate;
 import java.util.function.IntSupplier;
@@ -123,6 +125,61 @@ public interface IntGen {
                 if (fn.test(v)) return v;
             }
             return defaultValue;
+        };
+    }
+
+    /**
+     * Creates a new bounded generator that only produces values matching the provided predicate,
+     * throwing {@link IllegalStateException} if no matching value is found within {@code maxAttempts}.
+     */
+    default IntGen filter(int maxAttempts, IntPredicate fn) {
+        if (maxAttempts <= 0)
+            throw new IllegalArgumentException(String.format("Max attempts must be positive; given %d", maxAttempts));
+        IntGen self = this;
+        return rs -> {
+            for (int i = 0; i < maxAttempts; i++) {
+                int v = self.nextInt(rs);
+                if (fn.test(v)) return v;
+            }
+            throw new IllegalStateException(
+                    "Unable to generate a value matching predicate after " + maxAttempts + " attempts");
+        };
+    }
+
+    /**
+     * Creates a stateful generator that only produces values not previously emitted by this generator.
+     */
+    default IntGen unique() {
+        Set<Integer> seen = new HashSet<>();
+        return filter(seen::add);
+    }
+
+    /**
+     * Creates a stateful generator that only produces values not previously emitted by this generator,
+     * throwing {@link IllegalStateException} if no unique value is found within {@code maxAttempts}.
+     */
+    default IntGen unique(int maxAttempts) {
+        Set<Integer> seen = new HashSet<>();
+        return filter(maxAttempts, seen::add);
+    }
+
+    /**
+     * Memoizes the first value produced by this generator and returns it on all subsequent calls.
+     */
+    default IntGen cached() {
+        IntGen self = this;
+        return new IntGen() {
+            private boolean initialized;
+            private int value;
+
+            @Override
+            public int nextInt(RandomSource random) {
+                if (!initialized) {
+                    value = self.nextInt(random);
+                    initialized = true;
+                }
+                return value;
+            }
         };
     }
 
