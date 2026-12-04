@@ -21,7 +21,6 @@ package org.apache.cassandra.fuzz;
 import java.lang.reflect.Array;
 import java.math.BigDecimal;
 import java.math.BigInteger;
-import java.math.RoundingMode;
 import java.net.InetAddress;
 import java.net.UnknownHostException;
 import java.nio.ByteBuffer;
@@ -34,23 +33,18 @@ import java.util.Comparator;
 import java.util.EnumMap;
 import java.util.EnumSet;
 import java.util.HashSet;
-import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
-import java.util.SortedMap;
 import java.util.SortedSet;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
 import java.util.function.Function;
 import java.util.function.Supplier;
-import java.util.stream.IntStream;
-import java.util.stream.LongStream;
-import java.util.stream.Stream;
 
 public class Gens {
     private Gens() {}
@@ -279,41 +273,11 @@ public class Gens {
      * @throws IllegalArgumentException if values is empty or doesn't have deterministic iteration order
      */
     public static <T> Gen<T> pick(Map<T, Integer> values) {
-        if (values == null || values.isEmpty()) throw new IllegalArgumentException("values is empty");
-        checkIterationSafe("pick(Map)", values);
-        if (values.size() == 1)
-            return constant(Objects.requireNonNull(values.keySet().iterator().next()));
-        double totalWeight =
-                values.values().stream().mapToDouble(Integer::intValue).sum();
-        List<Weight<T>> list = new ArrayList<>(values.size());
-        Iterator<Map.Entry<T, Integer>> it = values.entrySet().iterator();
-        for (int i = 0; it.hasNext(); i++) {
-            Map.Entry<T, Integer> e = it.next();
-            list.add(new Weight<>(e.getKey(), e.getValue(), i));
-        }
-        Collections.sort(list);
-        return rs -> {
-            double value = rs.nextDouble() * totalWeight;
-            for (Weight<T> w : list) {
-                value -= w.weight;
-                if (value <= 0) return w.value;
-            }
-            return list.get(list.size() - 1).value;
-        };
-    }
-
-    private static boolean isIterationSafe(Map<?, ?> values) {
-        return values instanceof EnumMap || values instanceof LinkedHashMap || values instanceof SortedMap;
+        return Distributions.weightedPick(values);
     }
 
     private static boolean isIterationSafe(Set<?> values) {
         return values instanceof EnumSet || values instanceof LinkedHashSet || values instanceof SortedSet;
-    }
-
-    private static void checkIterationSafe(String name, Map<?, ?> values) {
-        if (!isIterationSafe(values))
-            throw new IllegalArgumentException(
-                    name + " requires a map with deterministic iteration; given " + values.getClass());
     }
 
     /**
@@ -334,20 +298,8 @@ public class Gens {
     public static IntGen pickZipf(int[] array) {
         if (array == null || array.length == 0) throw new IllegalArgumentException("Empty array given");
         if (array.length == 1) return ignore -> array[0];
-        BigDecimal[] weights = new BigDecimal[array.length];
-        BigDecimal base = BigDecimal.valueOf(Math.pow(2, array.length));
-        weights[0] = base;
-        for (int i = 1; i < array.length; i++) weights[i] = base.divide(BigDecimal.valueOf(i + 1), RoundingMode.UP);
-        BigDecimal totalWeights = Stream.of(weights).reduce(BigDecimal.ZERO, BigDecimal::add);
-
-        return rs -> {
-            BigDecimal value = BigDecimal.valueOf(rs.nextDouble()).multiply(totalWeights);
-            for (int i = 0; i < weights.length; i++) {
-                value = value.subtract(weights[i]);
-                if (value.compareTo(BigDecimal.ZERO) <= 0) return array[i];
-            }
-            return array[array.length - 1];
-        };
+        IntGen indexGen = Distributions.zipfIndex(array.length);
+        return rs -> array[indexGen.nextInt(rs)];
     }
 
     /**
@@ -368,20 +320,8 @@ public class Gens {
     public static LongGen pickZipf(long[] array) {
         if (array == null || array.length == 0) throw new IllegalArgumentException("Empty array given");
         if (array.length == 1) return ignore -> array[0];
-        BigDecimal[] weights = new BigDecimal[array.length];
-        BigDecimal base = BigDecimal.valueOf(Math.pow(2, array.length));
-        weights[0] = base;
-        for (int i = 1; i < array.length; i++) weights[i] = base.divide(BigDecimal.valueOf(i + 1), RoundingMode.UP);
-        BigDecimal totalWeights = Stream.of(weights).reduce(BigDecimal.ZERO, BigDecimal::add);
-
-        return rs -> {
-            BigDecimal value = BigDecimal.valueOf(rs.nextDouble()).multiply(totalWeights);
-            for (int i = 0; i < weights.length; i++) {
-                value = value.subtract(weights[i]);
-                if (value.compareTo(BigDecimal.ZERO) <= 0) return array[i];
-            }
-            return array[array.length - 1];
-        };
+        IntGen indexGen = Distributions.zipfIndex(array.length);
+        return rs -> array[indexGen.nextInt(rs)];
     }
 
     /**
@@ -422,20 +362,8 @@ public class Gens {
     public static <T> Gen<T> pickZipf(List<T> array) {
         if (array == null || array.isEmpty()) throw new IllegalArgumentException("Empty array given");
         if (array.size() == 1) return ignore -> array.get(0);
-        BigDecimal[] weights = new BigDecimal[array.size()];
-        BigDecimal base = BigDecimal.valueOf(Math.pow(2, array.size()));
-        weights[0] = base;
-        for (int i = 1; i < array.size(); i++) weights[i] = base.divide(BigDecimal.valueOf(i + 1), RoundingMode.UP);
-        BigDecimal totalWeights = Stream.of(weights).reduce(BigDecimal.ZERO, BigDecimal::add);
-
-        return rs -> {
-            BigDecimal value = BigDecimal.valueOf(rs.nextDouble()).multiply(totalWeights);
-            for (int i = 0; i < weights.length; i++) {
-                value = value.subtract(weights[i]);
-                if (value.compareTo(BigDecimal.ZERO) <= 0) return array.get(i);
-            }
-            return array.get(array.size() - 1);
-        };
+        IntGen indexGen = Distributions.zipfIndex(array.size());
+        return rs -> array.get(indexGen.nextInt(rs));
     }
 
     /**
@@ -498,8 +426,8 @@ public class Gens {
         if (array.length == 0) throw new IllegalArgumentException("Empty array given");
         if (array.length == 1) return ignore -> r -> array[0];
         return rs -> {
-            float[] weights = rs.randomWeights(array.length);
-            return r -> array[index(r, weights)];
+            double[] weights = Distributions.randomCumulativeWeights(rs, array.length);
+            return r -> array[Distributions.sampleIndex(r, weights)];
         };
     }
 
@@ -507,8 +435,8 @@ public class Gens {
         if (array.length == 0) throw new IllegalArgumentException("Empty array given");
         if (array.length == 1) return ignore -> r -> array[0];
         return rs -> {
-            float[] weights = rs.randomWeights(array.length);
-            return r -> array[index(r, weights)];
+            double[] weights = Distributions.randomCumulativeWeights(rs, array.length);
+            return r -> array[Distributions.sampleIndex(r, weights)];
         };
     }
 
@@ -516,8 +444,8 @@ public class Gens {
         if (array.length == 0) throw new IllegalArgumentException("Empty array given");
         if (array.length == 1) return ignore -> r -> array[0];
         return rs -> {
-            float[] weights = rs.randomWeights(array.length);
-            return r -> array[index(r, weights)];
+            double[] weights = Distributions.randomCumulativeWeights(rs, array.length);
+            return r -> array[Distributions.sampleIndex(r, weights)];
         };
     }
 
@@ -525,15 +453,9 @@ public class Gens {
         if (array.isEmpty()) throw new IllegalArgumentException("Empty list given");
         if (array.size() == 1) return ignore -> r -> array.get(0);
         return rs -> {
-            float[] weights = rs.randomWeights(array.size());
-            return r -> array.get(index(r, weights));
+            double[] weights = Distributions.randomCumulativeWeights(rs, array.size());
+            return r -> array.get(Distributions.sampleIndex(r, weights));
         };
-    }
-
-    private static int index(RandomSource rs, float[] weights) {
-        int i = Arrays.binarySearch(weights, rs.nextFloat());
-        if (i < 0) i = -1 - i;
-        return i;
     }
 
     /**
@@ -558,48 +480,7 @@ public class Gens {
      * @return a generator of different distribution strategies
      */
     public static Gen<IntGen> mixedDistribution(int minInclusive, int maxExclusive, int numBuckets) {
-        int domainSize = (maxExclusive - minInclusive);
-        if (domainSize < 0)
-            throw new IllegalArgumentException("Range is too large; min=" + minInclusive + ", max=" + maxExclusive);
-        if (numBuckets <= 0 || numBuckets > domainSize)
-            throw new IllegalArgumentException(
-                    "Num buckets must be between 1 and " + domainSize + "; given " + numBuckets);
-        int[] bucket, indexes;
-        bucket = new int[numBuckets];
-        int delta = domainSize / numBuckets;
-        for (int i = 0; i < numBuckets; i++) bucket[i] = minInclusive + i * delta;
-        indexes = IntStream.range(0, bucket.length).toArray();
-        Gen<IntGen> indexDistro = mixedDistribution(indexes);
-        return rs -> {
-            IntGen indexGen = indexDistro.next(rs);
-            switch (rs.nextInt(0, 2)) {
-                case 0: { // uniform
-                    return r -> {
-                        int idx = indexGen.nextInt(rs);
-                        int start = bucket[idx];
-                        int end = idx == bucket.length - 1 ? maxExclusive : bucket[idx + 1];
-                        return r.nextInt(start, end);
-                    };
-                }
-                case 1: { // median biased
-                    int[] medians = new int[bucket.length];
-                    for (int i = 0; i < medians.length; i++) {
-                        int start = bucket[i];
-                        int end = i == bucket.length - 1 ? maxExclusive : bucket[i + 1];
-                        medians[i] = rs.nextInt(start, end);
-                    }
-                    return r -> {
-                        int idx = indexGen.nextInt(rs);
-                        int start = bucket[idx];
-                        int end = idx == bucket.length - 1 ? maxExclusive : bucket[idx + 1];
-                        int median = medians[idx];
-                        return r.nextBiasedInt(start, median, end);
-                    };
-                }
-                default:
-                    throw new AssertionError();
-            }
-        };
+        return Distributions.mixedRange(minInclusive, maxExclusive, numBuckets);
     }
 
     /**
@@ -622,62 +503,13 @@ public class Gens {
      * @return a generator of different distribution strategies
      */
     public static Gen<IntGen> mixedDistribution(int minInclusive, int maxExclusive) {
-        int domainSize = (maxExclusive - minInclusive + 1);
-        if (domainSize < 0)
-            throw new IllegalArgumentException("Range is too large; min=" + minInclusive + ", max=" + maxExclusive);
-        int[] array, indexes;
-        if (domainSize > 200) { // randomly selected
-            int numBuckets = 10;
-            int delta = domainSize / numBuckets;
-            array = new int[numBuckets];
-            for (int i = 0; i < numBuckets; i++) array[i] = minInclusive + i * delta;
-            indexes = IntStream.range(0, array.length).toArray();
-        } else {
-            array = IntStream.range(minInclusive, maxExclusive).toArray();
-            indexes = null;
-        }
-        return rs -> {
-            switch (rs.nextInt(0, 4)) {
-                case 0: // uniform
-                    return r -> r.nextInt(minInclusive, maxExclusive);
-                case 1: // median biased
-                    int median = rs.nextInt(minInclusive, maxExclusive);
-                    return r -> r.nextBiasedInt(minInclusive, median, maxExclusive);
-                case 2: // zipf
-                    if (indexes == null) return Gens.pickZipf(rs.nextBoolean() ? reverseAndCopy(array) : array);
-                    return Gens.pickZipf(rs.nextBoolean() ? reverseAndCopy(indexes) : indexes)
-                            .map((r, index) -> {
-                                int start = array[index];
-                                int end = index == array.length - 1 ? maxExclusive : array[index + 1];
-                                return r.nextInt(start, end);
-                            });
-                case 3: // random weight
-                    if (indexes == null) return randomWeights(array).next(rs);
-                    return randomWeights(indexes).next(rs).map((r, index) -> {
-                        int start = array[index];
-                        int end = index == array.length - 1 ? maxExclusive : array[index + 1];
-                        return r.nextInt(start, end);
-                    });
-                default:
-                    throw new AssertionError();
-            }
-        };
-    }
-
-    private static int[] reverseAndCopy(int[] array) {
-        array = Arrays.copyOf(array, array.length);
-        for (int i = 0, mid = array.length / 2, j = array.length - 1; i < mid; i++, j--) {
-            int tmp = array[i];
-            array[i] = array[j];
-            array[j] = tmp;
-        }
-        return array;
+        return Distributions.mixedRange(minInclusive, maxExclusive);
     }
 
     /**
      * Creates a generator that uses different distribution strategies for selecting items from a range.
      * <p>
-     * When the top level generator is called it selects what distribution to use, and returns a generator of {@code int}
+     * When the top level generator is called it selects what distribution to use, and returns a generator of {@code long}
      * that selects from the input using that distribution.
      * <p>
      * This method does not document what distributions it can select from, that way it is free to change (add/remove)
@@ -694,57 +526,7 @@ public class Gens {
      * @return a generator of different distribution strategies
      */
     public static Gen<LongGen> mixedDistribution(long minInclusive, long maxExclusive) {
-        long domainSize = (maxExclusive - minInclusive + 1);
-        if (domainSize < 0)
-            throw new IllegalArgumentException("Range is too large; min=" + minInclusive + ", max=" + maxExclusive);
-        long[] array;
-        int[] indexes;
-        if (domainSize > 200) { // randomly selected
-            int numBuckets = 10;
-            long delta = domainSize / numBuckets;
-            array = new long[numBuckets];
-            for (int i = 0; i < numBuckets; i++) array[i] = minInclusive + i * delta;
-            indexes = IntStream.range(0, array.length).toArray();
-        } else {
-            array = LongStream.range(minInclusive, maxExclusive).toArray();
-            indexes = null;
-        }
-        return rs -> {
-            switch (rs.nextInt(0, 4)) {
-                case 0: // uniform
-                    return r -> r.nextLong(minInclusive, maxExclusive);
-                case 1: // median biased
-                    long median = rs.nextLong(minInclusive, maxExclusive);
-                    return r -> r.nextBiasedLong(minInclusive, median, maxExclusive);
-                case 2: // zipf
-                    if (indexes == null) return Gens.pickZipf(rs.nextBoolean() ? reverseAndCopy(array) : array);
-                    return Gens.pickZipf(rs.nextBoolean() ? reverseAndCopy(indexes) : indexes)
-                            .mapToLong((r, index) -> {
-                                long start = array[index];
-                                long end = index == array.length - 1 ? maxExclusive : array[index + 1];
-                                return r.nextLong(start, end);
-                            });
-                case 3: // random weight
-                    if (indexes == null) return randomWeights(array).next(rs);
-                    return randomWeights(indexes).next(rs).mapToLong((r, index) -> {
-                        long start = array[index];
-                        long end = index == array.length - 1 ? maxExclusive : array[index + 1];
-                        return r.nextLong(start, end);
-                    });
-                default:
-                    throw new AssertionError();
-            }
-        };
-    }
-
-    private static long[] reverseAndCopy(long[] array) {
-        array = Arrays.copyOf(array, array.length);
-        for (int i = 0, mid = array.length / 2, j = array.length - 1; i < mid; i++, j--) {
-            long tmp = array[i];
-            array[i] = array[j];
-            array[j] = tmp;
-        }
-        return array;
+        return Distributions.mixedRange(minInclusive, maxExclusive);
     }
 
     /**
@@ -793,25 +575,10 @@ public class Gens {
     public static <T> Gen<Gen<T>> mixedDistribution(List<T> list) {
         if (list.isEmpty()) throw new IllegalStateException("can not pick from an empty collection");
         if (list.size() == 1) return i -> constant(list.get(0));
+        Gen<IntGen> indexDistro = Distributions.mixedIndex(list.size());
         return rs -> {
-            switch (rs.nextInt(0, 4)) {
-                case 0: // uniform
-                    return r -> list.get(rs.nextInt(0, list.size()));
-                case 1: // median biased
-                    int median = rs.nextInt(0, list.size());
-                    return r -> list.get(r.nextBiasedInt(0, median, list.size()));
-                case 2: // zipf
-                    List<T> array = list;
-                    if (rs.nextBoolean()) {
-                        array = new ArrayList<>(list);
-                        Collections.reverse(array);
-                    }
-                    return pickZipf(array);
-                case 3: // random weight
-                    return randomWeights(list).next(rs);
-                default:
-                    throw new AssertionError();
-            }
+            IntGen indexGen = indexDistro.next(rs);
+            return r -> list.get(indexGen.nextInt(r));
         };
     }
 
@@ -834,21 +601,12 @@ public class Gens {
      * @return a generator of different distribution strategies
      */
     public static Gen<IntGen> mixedDistribution(int[] list) {
+        if (list == null || list.length == 0) throw new IllegalArgumentException("Empty array given");
+        if (list.length == 1) return i -> r -> list[0];
+        Gen<IntGen> indexDistro = Distributions.mixedIndex(list.length);
         return rs -> {
-            switch (rs.nextInt(0, 4)) {
-                case 0: // uniform
-                    return r -> list[rs.nextInt(0, list.length)];
-                case 1: // median biased
-                    int median = rs.nextInt(0, list.length);
-                    return r -> list[r.nextBiasedInt(0, median, list.length)];
-                case 2: // zipf
-                    int[] array = rs.nextBoolean() ? reverseAndCopy(list) : list;
-                    return pickZipf(array);
-                case 3: // random weight
-                    return randomWeights(list).next(rs);
-                default:
-                    throw new AssertionError();
-            }
+            IntGen indexGen = indexDistro.next(rs);
+            return r -> list[indexGen.nextInt(r)];
         };
     }
 
@@ -1848,37 +1606,6 @@ public class Gens {
         @Override
         public void reset() {
             base.reset();
-        }
-    }
-
-    private static class Weight<T> implements Comparable<Weight<T>> {
-        private final T value;
-        private final double weight;
-        private final int index;
-
-        private Weight(T value, double weight, int index) {
-            this.value = value;
-            this.weight = weight;
-            this.index = index;
-        }
-
-        @Override
-        public int compareTo(Weight<T> o) {
-            int rc = Double.compare(weight, o.weight);
-            if (rc == 0) rc = Integer.compare(index, o.index);
-            return rc;
-        }
-
-        @Override
-        public boolean equals(Object o) {
-            if (this == o) return true;
-            if (!(o instanceof Weight<?> that)) return false;
-            return Double.compare(weight, that.weight) == 0 && index == that.index;
-        }
-
-        @Override
-        public int hashCode() {
-            return Objects.hash(weight, index);
         }
     }
 }

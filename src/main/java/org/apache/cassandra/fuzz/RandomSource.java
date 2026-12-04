@@ -96,13 +96,9 @@ public interface RandomSource {
 
     default int nextBiasedInt(int minInclusive, int median, int maxExclusive) {
         WrappedRandomSource.checkBiasedUniform(minInclusive, median, maxExclusive);
-
-        int range = Math.max(maxExclusive - median, median - minInclusive) * 2;
-        int next = nextInt(range) - range / 2;
-        next += median;
-        return next >= median
-                ? next < maxExclusive ? next : nextInt(median, maxExclusive)
-                : next >= minInclusive ? next : minInclusive == median ? median : nextInt(minInclusive, median);
+        return nextBoolean()
+                ? (minInclusive == median ? median : nextInt(minInclusive, median))
+                : nextInt(median, maxExclusive);
     }
 
     long nextLong();
@@ -113,13 +109,9 @@ public interface RandomSource {
 
     default long nextBiasedLong(long minInclusive, long median, long maxExclusive) {
         WrappedRandomSource.checkBiasedUniform(minInclusive, median, maxExclusive);
-
-        long range = Math.max(maxExclusive - median, median - minInclusive) * 2;
-        long next = nextLong(range) - range / 2;
-        next += median;
-        return next >= median
-                ? next < maxExclusive ? next : nextLong(median, maxExclusive)
-                : next >= minInclusive ? next : minInclusive == median ? median : nextLong(minInclusive, median);
+        return nextBoolean()
+                ? (minInclusive == median ? median : nextLong(minInclusive, median))
+                : nextLong(median, maxExclusive);
     }
 
     /**
@@ -302,18 +294,5 @@ public interface RandomSource {
         }
         if (matching.isEmpty()) return Optional.empty();
         return Optional.of(pick(matching));
-    }
-
-    default float[] randomWeights(int length) {
-        float[] weights = new float[length - 1];
-        float sum = 0;
-        for (int i = 0; i < weights.length; ++i) {
-            weights[i] = sum += nextFloat();
-        }
-        sum += nextFloat();
-        for (int i = 0; i < weights.length; ++i) {
-            weights[i] /= sum;
-        }
-        return weights;
     }
 }

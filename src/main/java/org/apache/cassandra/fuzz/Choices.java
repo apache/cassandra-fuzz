@@ -32,9 +32,9 @@ import java.util.Objects;
  */
 public final class Choices<T> implements Gen<T> {
     private final T[] options;
-    private final float[] cumulativeProbabilities;
+    private final double[] cumulativeProbabilities;
 
-    private Choices(T[] options, float[] cumulativeProbabilities) {
+    private Choices(T[] options, double[] cumulativeProbabilities) {
         this.options = options;
         this.cumulativeProbabilities = cumulativeProbabilities;
     }
@@ -45,10 +45,7 @@ public final class Choices<T> implements Gen<T> {
         if (options.length == 0) {
             throw new IllegalArgumentException("options must not be empty");
         }
-        T[] copy = options.clone();
-        float[] weights = new float[copy.length];
-        Arrays.fill(weights, 1.0f);
-        return weighted(copy, weights);
+        return new Choices<>(options.clone(), Distributions.uniformCumulativeWeights(options.length));
     }
 
     public static <T> Choices<T> weighted(T[] options, float[] proportionalWeights) {
@@ -61,24 +58,7 @@ public final class Choices<T> implements Gen<T> {
             throw new IllegalArgumentException("options.length (" + options.length + ") != proportionalWeights.length ("
                     + proportionalWeights.length + ")");
         }
-        float[] cumulative = new float[options.length];
-        float sum = 0f;
-        for (int i = 0; i < proportionalWeights.length; i++) {
-            float w = proportionalWeights[i];
-            if (w < 0f || Float.isNaN(w) || Float.isInfinite(w)) {
-                throw new IllegalArgumentException("Weight must be finite and non-negative; got " + w);
-            }
-            sum += w;
-            cumulative[i] = sum;
-        }
-        if (sum <= 0f) {
-            throw new IllegalArgumentException("Total weight must be positive");
-        }
-        for (int i = 0; i < cumulative.length - 1; i++) {
-            cumulative[i] /= sum;
-        }
-        cumulative[cumulative.length - 1] = 1.0f;
-        return new Choices<>(options.clone(), cumulative);
+        return new Choices<>(options.clone(), Distributions.cumulativeWeights(proportionalWeights));
     }
 
     public static <T> Choices<T> random(RandomSource rs, T[] options) {
@@ -87,11 +67,7 @@ public final class Choices<T> implements Gen<T> {
         if (options.length == 0) {
             throw new IllegalArgumentException("options must not be empty");
         }
-        float[] weights = new float[options.length];
-        for (int i = 0; i < weights.length; i++) {
-            weights[i] = Math.nextUp(rs.nextFloat());
-        }
-        return weighted(options, weights);
+        return new Choices<>(options.clone(), Distributions.randomCumulativeWeights(rs, options.length));
     }
 
     public static <T> Choices<T> random(RandomSource rs, T[] options, float[] bias) {
@@ -105,28 +81,12 @@ public final class Choices<T> implements Gen<T> {
             throw new IllegalArgumentException(
                     "options.length (" + options.length + ") != bias.length (" + bias.length + ")");
         }
-        float[] weights = new float[options.length];
-        for (int i = 0; i < weights.length; i++) {
-            if (bias[i] < 0f || Float.isNaN(bias[i]) || Float.isInfinite(bias[i])) {
-                throw new IllegalArgumentException("Bias must be finite and non-negative; got " + bias[i]);
-            }
-            weights[i] = Math.nextUp(rs.nextFloat()) * bias[i];
-        }
-        return weighted(options, weights);
+        return new Choices<>(options.clone(), Distributions.randomCumulativeWeights(rs, bias));
     }
 
     @Override
     public T next(RandomSource rs) {
-        if (options.length == 1) return options[0];
-        float sample = rs.nextFloat();
-        int idx = Arrays.binarySearch(cumulativeProbabilities, sample);
-        if (idx < 0) {
-            idx = -1 - idx;
-        }
-        if (idx >= options.length) {
-            idx = options.length - 1;
-        }
-        return options[idx];
+        return options[Distributions.sampleIndex(rs, cumulativeProbabilities)];
     }
 
     public int size() {
@@ -151,15 +111,11 @@ public final class Choices<T> implements Gen<T> {
         }
 
         T[] nextOptions = Arrays.copyOf(options, options.length - 1);
-        float[] nextWeights = new float[options.length - 1];
         int dst = 0;
         for (int i = 0; i < options.length; i++) {
             if (i == removeIndex) continue;
-            nextOptions[dst] = options[i];
-            float prev = i == 0 ? 0f : cumulativeProbabilities[i - 1];
-            nextWeights[dst] = Math.max(0f, cumulativeProbabilities[i] - prev);
-            dst++;
+            nextOptions[dst++] = options[i];
         }
-        return weighted(nextOptions, nextWeights);
+        return new Choices<>(nextOptions, Distributions.withoutIndex(cumulativeProbabilities, removeIndex));
     }
 }
