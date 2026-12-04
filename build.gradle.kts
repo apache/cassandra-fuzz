@@ -154,6 +154,10 @@ tasks.withType<SpotBugsTask>().configureEach {
     reports.create("xml") { required = false }
 }
 
+tasks.named<SpotBugsTask>("spotbugsMain") {
+    excludeFilter = rootProject.file("config/spotbugs/main-exclusion.xml")
+}
+
 tasks.named<SpotBugsTask>("spotbugsTest") {
     excludeFilter = rootProject.file("config/spotbugs/test-exclusion.xml")
 }
