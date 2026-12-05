@@ -93,9 +93,6 @@ public class Stateful {
                             process(step, state, sut, seenCommands, historyTiming);
                         }
                     }
-                    commands.destroySut(sut, null);
-                    commands.destroyState(state, null);
-                    commands.onSuccess(state, sut, maybeRewriteHistory(history, historyTiming));
                 } catch (Throwable t) {
                     State finalState = state;
                     safeHandle(
@@ -105,6 +102,15 @@ public class Stateful {
                     safeHandle(t, () -> commands.destroyState(finalState, t));
                     throw t;
                 }
+                try {
+                    commands.destroySut(sut, null);
+                } catch (Throwable t) {
+                    State finalState = state;
+                    safeHandle(t, () -> commands.destroyState(finalState, t));
+                    throw t;
+                }
+                commands.destroyState(state, null);
+                commands.onSuccess(state, sut, maybeRewriteHistory(history, historyTiming));
             } catch (Throwable t) {
                 State finalState = state;
                 int failingStep = seenCommands;
