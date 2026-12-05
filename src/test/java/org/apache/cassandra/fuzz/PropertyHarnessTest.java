@@ -669,4 +669,56 @@ class PropertyHarnessTest {
                 .hasMessageContaining("\tState: null: ")
                 .hasMessageContaining("1: boom-step");
     }
+
+    @Test
+    void propertyErrorFormatsBooleanArrayValues() {
+        assertThatThrownBy(() -> qt().withOnlySeed(301L)
+                        .forAll(Gens.constant(new boolean[] {true, false}))
+                        .check(arr -> {
+                            throw new AssertionError("bool array failure");
+                        }))
+                .isInstanceOf(PropertyError.class)
+                .hasMessageContaining("Seed = 301")
+                .hasMessageContaining("Error: bool array failure")
+                .hasMessageContaining("0 = [true, false]: boolean[]");
+    }
+
+    @Test
+    void propertyErrorFormatsNestedArrayValues() {
+        assertThatThrownBy(() -> qt().withOnlySeed(302L)
+                        .forAll(
+                                Gens.constant(new int[][] {{1, 2}, {3, 4}}),
+                                Gens.constant(new String[][] {{"a", "b"}, {"c"}}))
+                        .check((ints, strings) -> {
+                            throw new AssertionError("nested array failure");
+                        }))
+                .isInstanceOf(PropertyError.class)
+                .hasMessageContaining("Seed = 302")
+                .hasMessageContaining("Error: nested array failure")
+                .hasMessageContaining("0 = [[1, 2], [3, 4]]: int[][]")
+                .hasMessageContaining("1 = [[a, b], [c]]: java.lang.String[][]");
+    }
+
+    @Test
+    void propertyErrorCatchesThrowingElementToStringInObjectArray() {
+        Object badElement = new Object() {
+            @Override
+            public String toString() {
+                throw new IllegalStateException("element-tostring-boom");
+            }
+        };
+        RuntimeException originalFailure = new IllegalArgumentException("original-failure");
+
+        assertThatThrownBy(() -> qt().withOnlySeed(303L)
+                        .forAll(Gens.constant(new Object[] {"ok", badElement}))
+                        .check(arr -> {
+                            throw originalFailure;
+                        }))
+                .isInstanceOf(PropertyError.class)
+                .hasCause(originalFailure)
+                .hasMessageContaining("Seed = 303")
+                .hasMessageContaining("Error: original-failure")
+                .hasMessageContaining(
+                        "0 = Object.toString failed: java.lang.IllegalStateException: element-tostring-boom: java.lang.Object[]");
+    }
 }
