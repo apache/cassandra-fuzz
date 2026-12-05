@@ -167,7 +167,15 @@ public class Stateful {
         sb.append("Steps: ").append(input.steps).append('\n');
         sb.append("Failing Step: ").append(failingStep).append('\n');
         sb.append("Values:\n");
-        String stateStr = state == null ? null : state.toString().replace("\n", "\n\t\t");
+        String stateStr = null;
+        if (state != null) {
+            try {
+                stateStr = state.toString();
+            } catch (Throwable t) {
+                stateStr = "Object.toString failed: " + t.getClass().getCanonicalName() + ": " + t.getMessage();
+            }
+            if (stateStr != null) stateStr = stateStr.replace("\n", "\n\t\t");
+        }
         sb.append("\tState: ")
                 .append(stateStr)
                 .append(": ")

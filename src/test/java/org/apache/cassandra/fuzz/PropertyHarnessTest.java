@@ -24,6 +24,7 @@ import static org.apache.cassandra.fuzz.Stateful.stateful;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -613,5 +614,59 @@ class PropertyHarnessTest {
                         "Starting command: a",
                         "Starting command: b",
                         "Starting command: c");
+    }
+
+    @Test
+    void statefulStateToStringThrowingPreservesOriginalFailure() {
+        Object badState = new Object() {
+            @Override
+            public String toString() {
+                throw new IllegalStateException("state-closed");
+            }
+        };
+        RuntimeException stepBoom = new IllegalArgumentException("step-failed");
+
+        var cmds = commands(() -> ignore -> badState)
+                .add((rs, state) -> new Stateful.SimpleCommand<>("boom-step", s -> {
+                    throw stepBoom;
+                }))
+                .build();
+
+        assertThatThrownBy(() -> stateful().withOnlySeed(201L).withSteps(3).check(cmds))
+                .isInstanceOf(PropertyError.class)
+                .hasCause(stepBoom)
+                .hasMessageContaining("Seed = 201")
+                .hasMessageContaining("Error: step-failed")
+                .hasMessageContaining("Failing Step: 1")
+                .hasMessageContaining("Object.toString failed: java.lang.IllegalStateException: state-closed")
+                .hasMessageContaining("1: boom-step");
+    }
+
+    @Test
+    void statefulStateToStringReturningNullPreservesOriginalFailure() {
+        Object nullToStringState = new Object() {
+            @Override
+            @SuppressWarnings("ToStringReturnsNull")
+            @SuppressFBWarnings("NP_TOSTRING_COULD_RETURN_NULL")
+            public String toString() {
+                return null;
+            }
+        };
+        RuntimeException stepBoom = new IllegalArgumentException("step-failed-null-tostring");
+
+        var cmds = commands(() -> ignore -> nullToStringState)
+                .add((rs, state) -> new Stateful.SimpleCommand<>("boom-step", s -> {
+                    throw stepBoom;
+                }))
+                .build();
+
+        assertThatThrownBy(() -> stateful().withOnlySeed(202L).withSteps(3).check(cmds))
+                .isInstanceOf(PropertyError.class)
+                .hasCause(stepBoom)
+                .hasMessageContaining("Seed = 202")
+                .hasMessageContaining("Error: step-failed-null-tostring")
+                .hasMessageContaining("Failing Step: 1")
+                .hasMessageContaining("\tState: null: ")
+                .hasMessageContaining("1: boom-step");
     }
 }
