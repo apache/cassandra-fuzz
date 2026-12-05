@@ -490,6 +490,77 @@ class PropertyHarnessTest {
     }
 
     @Test
+    void statefulCreateSutFailureDestroysStateOnceAndPreservesSuppressed() {
+        AtomicInteger createdState = new AtomicInteger(42);
+        List<AtomicInteger> destroyedStates = new ArrayList<>();
+        List<Throwable> destroyStateCauses = new ArrayList<>();
+        AtomicInteger destroySutCount = new AtomicInteger();
+        AtomicInteger onFailureCount = new AtomicInteger();
+        AtomicInteger onSuccessCount = new AtomicInteger();
+        RuntimeException boom = new IllegalStateException("createSut-boom");
+        RuntimeException destroyBoom = new IllegalStateException("destroyState-suppressed");
+
+        var cmds = Stateful.<AtomicInteger, String>commands(() -> ignore -> createdState, state -> {
+                    throw boom;
+                })
+                .add((rs, state) -> incCommand())
+                .destroySut((sut, cause) -> destroySutCount.incrementAndGet())
+                .destroyState((state, cause) -> {
+                    destroyedStates.add(state);
+                    destroyStateCauses.add(cause);
+                    throw destroyBoom;
+                })
+                .onFailure((state, sut, history, cause) -> onFailureCount.incrementAndGet())
+                .onSuccess((state, sut, history) -> onSuccessCount.incrementAndGet())
+                .build();
+
+        assertThatThrownBy(() -> stateful().withOnlySeed(104L).withSteps(2).check(cmds))
+                .isInstanceOf(PropertyError.class)
+                .hasCause(boom)
+                .hasMessageContaining("Seed = 104")
+                .hasMessageContaining("Steps: 2")
+                .satisfies(err -> assertThat(err.getCause().getSuppressed()).containsExactly(destroyBoom));
+
+        assertThat(destroyedStates).containsExactly(createdState);
+        assertThat(destroyStateCauses).containsExactly(boom);
+        assertThat(destroySutCount.get()).isZero();
+        assertThat(onFailureCount.get()).isZero();
+        assertThat(onSuccessCount.get()).isZero();
+    }
+
+    @Test
+    void statefulGenInitialStateFailureDoesNotCallDestroyState() {
+        AtomicInteger destroyStateCount = new AtomicInteger();
+        AtomicInteger destroySutCount = new AtomicInteger();
+        AtomicInteger onFailureCount = new AtomicInteger();
+        AtomicInteger onSuccessCount = new AtomicInteger();
+        RuntimeException boom = new IllegalStateException("genInitialState-boom");
+
+        var cmds = commands(
+                        () -> ignore -> {
+                            throw boom;
+                        },
+                        AtomicInteger::toString)
+                .add((rs, state) -> incCommand())
+                .destroySut((sut, cause) -> destroySutCount.incrementAndGet())
+                .destroyState((state, cause) -> destroyStateCount.incrementAndGet())
+                .onFailure((state, sut, history, cause) -> onFailureCount.incrementAndGet())
+                .onSuccess((state, sut, history) -> onSuccessCount.incrementAndGet())
+                .build();
+
+        assertThatThrownBy(() -> stateful().withOnlySeed(105L).withSteps(2).check(cmds))
+                .isInstanceOf(PropertyError.class)
+                .hasCause(boom)
+                .hasMessageContaining("Seed = 105")
+                .hasMessageContaining("Steps: 2");
+
+        assertThat(destroyStateCount.get()).isZero();
+        assertThat(destroySutCount.get()).isZero();
+        assertThat(onFailureCount.get()).isZero();
+        assertThat(onSuccessCount.get()).isZero();
+    }
+
+    @Test
     void multistepCommandExpandsUniformlyAcrossRunnersAndWrappers() throws Throwable {
         List<String> executed = new ArrayList<>();
         Stateful.Command<List<String>, Void, Void> step1 = new Stateful.SimpleCommand<>("step1", s -> s.add("step1"));

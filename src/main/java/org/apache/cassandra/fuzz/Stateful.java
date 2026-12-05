@@ -75,7 +75,14 @@ public class Stateful {
             List<Long> historyTiming = stepTimeout == null ? null : new ArrayList<>();
             try {
                 state = commands.genInitialState().next(rs);
-                SystemUnderTest sut = commands.createSut(state);
+                SystemUnderTest sut;
+                try {
+                    sut = commands.createSut(state);
+                } catch (Throwable t) {
+                    State finalState = state;
+                    safeHandle(t, () -> commands.destroyState(finalState, t));
+                    throw t;
+                }
 
                 try {
                     for (int j = 0; j < steps; j++) {
