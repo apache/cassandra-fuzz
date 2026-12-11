@@ -1,6 +1,7 @@
 # Gradle
 .gradle/
-build/
+/build/
+/buildSrc/build/
 
 # Apache RAT local excludes
 .rat-excludes.txt
